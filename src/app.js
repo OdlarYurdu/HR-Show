@@ -1,167 +1,338 @@
 // Watch Party — renderer (Electron və brauzerdə eyni kod işləyir)
 //
 // Otaq modeli (PeerJS):
-//   otaq kodu "kino-ab12" → host ID "wparty-v1-kino-ab12"
-//   İlk gələn bu ID-ni qeydiyyatdan keçirir (host). İkinci gələn "unavailable-id" xətası alır,
-//   təsadüfi ID ilə qonaq kimi hosta qoşulur. Host çıxarsa, qonaq özü host olmağa çalışır.
+//   otaq kodu "ab3k-9xmp-q7rt" → host ID "wparty-v1-ab3k-9xmp-q7rt"
+//   İlk gələn bu ID-ni qeydiyyatdan keçirir (host). İkinci gələn "unavailable-id" alır və
+//   təsadüfi ID ilə qonaq kimi hosta qoşulur. Host çıxarsa, qonaq özü host olur.
+//
+// Təhlükəsizlik:
+//   Qonaq "hello" göndərir → host təsdiqləyir (və ya əvvəlki sessiyadan qalan token avtomatik
+//   tanınır) → "welcome" + token. Təsdiqə qədər heç bir media zəngi qəbul edilmir.
 //
 // Bağlantılar:
-//   DataConnection  → çat, ad, kamera vəziyyəti, ekran start/stop siqnalları
-//   MediaCall "cam" → kamera + mikrofon (iki tərəfli)
+//   DataConnection     → hello/welcome, çat, reaksiya, kamera/mikrofon vəziyyəti, ekran siqnalları, ping
+//   MediaCall "cam"    → kamera + mikrofon (iki tərəfli, həmişə qonaq başladır)
 //   MediaCall "screen" → ekran + sistem səsi (bir tərəfli, paylaşandan izləyənə)
 'use strict';
 
 const ID_PREFIX = 'wparty-v1-';
 const ROOM_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const MIN_ROOM_CHARS = 8;
+const REACTIONS = ['😂', '❤️', '😮', '😢', '👏', '🔥', '🍿', '😱'];
+const MAX_CHAT_ITEMS = 300;
 const isDesktop = typeof window.desktop === 'object' && window.desktop !== null;
+const canShare = !!navigator.mediaDevices?.getDisplayMedia;
 
-const $ = (s) => document.querySelector(s);
-const el = {
-  lobby: $('#lobby'), room: $('#room'), name: $('#nameInput'), roomInput: $('#roomInput'),
-  camCheck: $('#camCheck'), join: $('#joinBtn'), random: $('#randomBtn'), lobbyError: $('#lobbyError'),
-  status: $('#status'), roomCode: $('#roomCode'), copy: $('#copyBtn'), stage: $('#stage'),
-  stageVideo: $('#stageVideo'), placeholder: $('#placeholder'),
-  remoteCamBox: $('#remoteCamBox'), remoteCam: $('#remoteCam'), remoteAvatar: $('#remoteAvatar'),
-  remoteLabel: $('#remoteLabel'), localCam: $('#localCam'), localAvatar: $('#localAvatar'),
-  mic: $('#micBtn'), cam: $('#camBtn'), share: $('#shareBtn'), volume: $('#volume'),
-  voiceVolume: $('#voiceVolume'), fs: $('#fsBtn'), chatToggle: $('#chatToggle'), leave: $('#leaveBtn'),
-  chat: $('#chat'), messages: $('#messages'), chatForm: $('#chatForm'), chatInput: $('#chatInput'),
-  picker: $('#picker'), pickerClose: $('#pickerClose'), sources: $('#sources'),
-  audioOpt: $('#audioOpt'), audioCheck: $('#audioCheck'), pickerHint: $('#pickerHint'),
-};
+const $ = (s) => document.getElementById(s);
+const el = new Proxy({}, { get: (cache, id) => cache[id] || (cache[id] = $(id)) });
 
 const S = {
-  peer: null, role: null, conn: null,
+  peer: null, role: null, conn: null, connStartedAt: 0,
   camCall: null, screenOut: null, screenIn: null,
-  localStream: null, hasMic: false, hasCam: false, screenStream: null,
-  remoteCam: null, remoteScreen: null, remoteVideoOn: false, peerReady: false,
+  localStream: new MediaStream(), micOn: true, camOn: true, hasMicDevice: false,
+  screenStream: null, shareStartedAt: 0,
+  remoteCam: null, remoteScreen: null, remoteVideoOn: false, remoteMicOn: true,
   name: '', room: '', peerName: 'Partner',
-  connectTimer: null, retryTimer: null, leaving: false,
+  admitted: false, helloSeen: false, pendingAdmit: false, denied: false,
+  retryTimer: null, reconnectTimer: null, connectTimer: null, hbTimer: null,
+  lastSeen: 0, retryN: 0, fullTries: 0, failMsgs: 0,
+  leaving: false, unread: 0, inRoom: false,
 };
 
 // =====================================================================
-// Lobby
+// Kiçik köməkçilər
 // =====================================================================
-const params = new URLSearchParams(location.search);
-el.roomInput.value = params.get('room') || localStorage.getItem('wp-room') || '';
-el.name.value = localStorage.getItem('wp-name') || '';
-el.random.onclick = () => (el.roomInput.value = randomCode());
-el.join.onclick = join;
-[el.name, el.roomInput].forEach((i) => i.addEventListener('keydown', (e) => e.key === 'Enter' && join()));
-el.copy.textContent = isDesktop ? '📋 Kodu kopyala' : '🔗 Linki kopyala';
-
-if (!navigator.mediaDevices?.getDisplayMedia) {
-  el.share.disabled = true;
-  el.share.title = 'Bu cihaz ekran paylaşımını dəstəkləmir (yalnız izləyə bilərsən)';
+const SYNTH = new WeakSet(); // süni (səssiz/qara) track-lər
+let AC = null;
+function audioCtx() {
+  if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)();
+  if (AC.state === 'suspended') AC.resume().catch(() => {});
+  return AC;
 }
-
+const store = {
+  get: (k, d = null) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch { return d; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
+};
+function setIcon(btn, name) {
+  btn.querySelector('use')?.setAttribute('href', `#i-${name}`);
+}
+function randomHex(bytes) {
+  return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
+}
 function randomCode() {
-  const words = ['kino', 'film', 'gece', 'popcorn', 'ulduz', 'deniz', 'sevgi', 'serial'];
-  const r = () => Math.random().toString(36).slice(2, 6);
-  return `${words[(Math.random() * words.length) | 0]}-${r()}${r()}`;
+  const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789'; // qarışıq simvollar yoxdur (0/o, 1/l/i)
+  const out = [];
+  while (out.length < 12) {
+    for (const b of crypto.getRandomValues(new Uint8Array(16))) {
+      if (b < 248 && out.length < 12) out.push(alphabet[b % 31]); // modul meyli olmasın
+    }
+  }
+  return `${out.slice(0, 4).join('')}-${out.slice(4, 8).join('')}-${out.slice(8).join('')}`;
 }
-
 function normRoom(v) {
   return v.trim().toLowerCase().replace(/[\s_]+/g, '-').replace(/[^a-z0-9-]/g, '')
     .replace(/-+/g, '-').replace(/^-|-$/g, '');
 }
+const cleanName = (n) => String(n ?? '').replace(/\s+/g, ' ').trim().slice(0, 32) || 'Partner';
+const initial = (n) => (n || '?').trim().charAt(0).toUpperCase() || '?';
+const tokenKey = () => `wp-token:${S.room}`;
+const getToken = () => { const t = store.get(tokenKey()); return /^[a-f0-9]{32}$/.test(t || '') ? t : null; };
+const setToken = (t) => store.set(tokenKey(), t);
 
-async function join() {
-  const name = el.name.value.trim();
-  const room = normRoom(el.roomInput.value);
-  el.lobbyError.textContent = '';
-  if (!name) return (el.lobbyError.textContent = 'Adını yaz');
-  if (room.length < 3 || room.length > 32 || !ROOM_RE.test(room))
-    return (el.lobbyError.textContent = 'Otaq kodu: 3-32 simvol, latın hərfi, rəqəm və "-"');
-  if (typeof Peer === 'undefined') return (el.lobbyError.textContent = 'PeerJS yüklənmədi');
+async function copyText(text, btn) {
+  try {
+    await navigator.clipboard.writeText(text);
+    if (btn) {
+      const use = btn.querySelector('use');
+      const old = use?.getAttribute('href');
+      use?.setAttribute('href', '#i-check');
+      btn.classList.add('done');
+      setTimeout(() => { if (old) use.setAttribute('href', old); btn.classList.remove('done'); }, 1400);
+    }
+  } catch {
+    prompt('Bunu partnyoruna göndər:', text);
+  }
+}
+const inviteText = (room) => (isDesktop ? room : `${location.origin}${location.pathname}?room=${encodeURIComponent(room)}`);
 
-  S.name = name.slice(0, 32);
-  S.room = room;
-  el.roomInput.value = room;
-  localStorage.setItem('wp-name', S.name);
-  localStorage.setItem('wp-room', room);
-  el.join.disabled = true;
-
-  await setupLocalMedia(el.camCheck.checked);
-
-  if (!isDesktop) history.replaceState(null, '', `?room=${encodeURIComponent(room)}`);
-  el.lobby.classList.add('hidden');
-  el.room.classList.remove('hidden');
-  el.roomCode.textContent = `Otaq: ${room}`;
-  el.localAvatar.textContent = initial(S.name);
-  render();
-  startPeer();
+// ---------- Səs səviyyəsi ölçən (danışma göstəricisi) ----------
+function createMeter(track) {
+  try {
+    const ctx = audioCtx();
+    const src = ctx.createMediaStreamSource(new MediaStream([track]));
+    const an = ctx.createAnalyser();
+    an.fftSize = 512;
+    src.connect(an);
+    const buf = new Uint8Array(an.fftSize);
+    return {
+      track,
+      level() {
+        an.getByteTimeDomainData(buf);
+        let sum = 0;
+        for (const v of buf) sum += (v - 128) * (v - 128);
+        return Math.sqrt(sum / buf.length) / 128; // 0..1
+      },
+      stop() { try { src.disconnect(); } catch {} },
+    };
+  } catch {
+    return null;
+  }
 }
 
+// ---------- Səs bildirişləri (fayl yoxdur, WebAudio ilə sintez) ----------
+const Sound = {
+  on: store.get('wp-sound') !== '0',
+  play(kind) {
+    if (!this.on) return;
+    const seq = {
+      join: [[523, 0], [784, 0.12]],
+      leave: [[784, 0], [523, 0.12]],
+      msg: [[988, 0]],
+      knock: [[659, 0], [880, 0.15], [659, 0.3]],
+    }[kind];
+    if (!seq) return;
+    try {
+      const ctx = audioCtx();
+      const t0 = ctx.currentTime + 0.01;
+      for (const [f, dt] of seq) {
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = 'sine';
+        o.frequency.value = f;
+        g.gain.setValueAtTime(0, t0 + dt);
+        g.gain.linearRampToValueAtTime(0.07, t0 + dt + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + 0.24);
+        o.connect(g).connect(ctx.destination);
+        o.start(t0 + dt);
+        o.stop(t0 + dt + 0.26);
+      }
+    } catch {}
+  },
+};
+
 // =====================================================================
-// Lokal media (kamera/mikrofon). Cihaz yoxdursa "boş" track qoyuruq ki,
-// WebRTC həmişə audio+video kanalı açsın və qarşı tərəfi qəbul edə bilək.
+// Lokal media
 // =====================================================================
-async function setupLocalMedia(withCam) {
-  const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
-  const video = { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24 } };
-  const stream = new MediaStream();
-  let got = null;
-  try {
-    got = await navigator.mediaDevices.getUserMedia({ audio, video: withCam ? video : false });
-  } catch (e) {
-    console.warn('getUserMedia:', e);
-    if (withCam) {
-      try { got = await navigator.mediaDevices.getUserMedia({ audio }); } catch (e2) { console.warn(e2); }
-    }
+const AUDIO_C = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+const VIDEO_C = { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24 } };
+
+async function acquire(audio, video) {
+  const md = navigator.mediaDevices;
+  if (!md?.getUserMedia || (!audio && !video)) return null;
+  const tries = [{ audio: audio && AUDIO_C, video: video && VIDEO_C }];
+  if (audio && video) tries.push({ audio: AUDIO_C, video: false }, { audio: false, video: VIDEO_C });
+  for (const c of tries) {
+    try { return await md.getUserMedia(c); } catch (e) { console.warn('getUserMedia', c, e.name); }
   }
-  if (got) got.getTracks().forEach((t) => stream.addTrack(t));
-  S.hasMic = stream.getAudioTracks().length > 0;
-  S.hasCam = stream.getVideoTracks().length > 0;
-  if (!S.hasMic) { stream.addTrack(silentAudioTrack()); sys('Mikrofon tapılmadı — yalnız eşidə bilərsən.', 'warn'); }
-  if (!S.hasCam) stream.addTrack(blackVideoTrack());
-  S.localStream = stream;
-  el.localCam.srcObject = stream;
-  updateLocalUI();
+  return null;
 }
 
 function silentAudioTrack() {
-  const ctx = new AudioContext();
+  const ctx = audioCtx();
   const dst = ctx.createMediaStreamDestination();
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  gain.gain.value = 0;
-  osc.connect(gain).connect(dst);
-  osc.start();
+  const g = ctx.createGain();
+  g.gain.value = 0;
+  const o = ctx.createOscillator();
+  o.connect(g).connect(dst);
+  o.start();
   const t = dst.stream.getAudioTracks()[0];
-  t.enabled = false;
+  SYNTH.add(t);
   return t;
 }
-
+let blackTrackCache = null;
 function blackVideoTrack() {
+  if (blackTrackCache && blackTrackCache.readyState === 'live') return blackTrackCache;
   const c = Object.assign(document.createElement('canvas'), { width: 320, height: 180 });
-  c.getContext('2d').fillRect(0, 0, 320, 180);
+  const g = c.getContext('2d');
+  g.fillRect(0, 0, 320, 180);
   const t = c.captureStream(1).getVideoTracks()[0];
-  t.enabled = false;
+  setInterval(() => g.fillRect(0, 0, 1, 1), 1000); // kadr axını dayanmasın
+  SYNTH.add(t);
+  blackTrackCache = t;
   return t;
+}
+const realTrack = (kind) => S.localStream.getTracks().find((t) => t.kind === kind && !SYNTH.has(t)) || null;
+
+// Lokal stream-də track-i dəyiş və artıq gedən zəngdə də yerinə qoy (replaceTrack — yenidən danışıq yoxdur)
+function swapLocalTrack(kind, track) {
+  const old = S.localStream.getTracks().find((t) => t.kind === kind);
+  if (old === track) return;
+  if (old) {
+    S.localStream.removeTrack(old);
+    if (!SYNTH.has(old)) old.stop();
+  }
+  S.localStream.addTrack(track);
+  const pc = S.camCall?.peerConnection;
+  const sender = pc?.getSenders().find((s) => s.track?.kind === kind);
+  if (sender) sender.replaceTrack(track).catch((e) => console.warn('replaceTrack', e));
+  el.localCam.srcObject = null;
+  el.localCam.srcObject = S.localStream;
+  if (kind === 'audio') Meters.setLocal(SYNTH.has(track) ? null : track);
 }
 
 // =====================================================================
-// PeerJS: host / guest
+// Lobby: kamera önizləməsi + mikrofon səviyyəsi
 // =====================================================================
+const params = new URLSearchParams(location.search);
+el.roomInput.value = params.get('room') || store.get('wp-room') || randomCode();
+el.nameInput.value = store.get('wp-name') || '';
+S.micOn = store.get('wp-mic') !== '0';
+S.camOn = store.get('wp-cam') !== '0';
+
+async function startPreview() {
+  const stream = await acquire(true, S.camOn);
+  if (S.inRoom) { stream?.getTracks().forEach((t) => t.stop()); return; }
+  if (stream) stream.getTracks().forEach((t) => S.localStream.addTrack(t));
+  S.hasMicDevice = !!realTrack('audio');
+  if (!realTrack('video')) S.camOn = false;
+  applyMicEnabled();
+  Meters.setLocal(realTrack('audio'));
+  renderPreview();
+}
+
+function renderPreview() {
+  const v = realTrack('video');
+  el.previewVideo.srcObject = v && !S.inRoom ? S.localStream : null;
+  el.previewEmpty.classList.toggle('hidden', !!v && S.camOn);
+  el.previewAvatar.textContent = initial(el.nameInput.value);
+  el.previewMsg.textContent = !navigator.mediaDevices?.getUserMedia ? 'Kamera dəstəklənmir'
+    : S.camOn ? 'Kamera tapılmadı' : 'Kamera sönülüdür';
+  el.pvCam.setAttribute('aria-pressed', String(S.camOn));
+  setIcon(el.pvCam, S.camOn ? 'cam' : 'cam-off');
+  el.pvMic.setAttribute('aria-pressed', String(micLive()));
+  setIcon(el.pvMic, micLive() ? 'mic' : 'mic-off');
+}
+
+el.nameInput.addEventListener('input', () => (el.previewAvatar.textContent = initial(el.nameInput.value)));
+el.pvMic.onclick = () => toggleMic();
+el.pvCam.onclick = () => toggleCam();
+el.randomBtn.onclick = () => { el.roomInput.value = randomCode(); el.lobbyError.textContent = ''; };
+el.lobbyCopyBtn.onclick = () => {
+  const room = normRoom(el.roomInput.value);
+  if (room) copyText(inviteText(room), el.lobbyCopyBtn);
+};
+el.joinForm.onsubmit = (e) => { e.preventDefault(); join(); };
+
+async function join() {
+  const name = el.nameInput.value.trim();
+  const room = normRoom(el.roomInput.value);
+  el.lobbyError.textContent = '';
+  if (!name) { el.lobbyError.textContent = 'Adını yaz'; el.nameInput.focus(); return; }
+  if (room.length > 40 || !ROOM_RE.test(room) || room.replace(/-/g, '').length < MIN_ROOM_CHARS) {
+    el.lobbyError.textContent = `Otaq kodu ən azı ${MIN_ROOM_CHARS} hərf/rəqəm olmalıdır (🔄 ilə yarada bilərsən)`;
+    el.roomInput.focus();
+    return;
+  }
+  if (typeof Peer === 'undefined') { el.lobbyError.textContent = 'PeerJS yüklənmədi'; return; }
+
+  el.joinBtn.disabled = true;
+  try {
+    S.name = cleanName(name);
+    S.room = room;
+    el.roomInput.value = room;
+    store.set('wp-name', S.name);
+    store.set('wp-room', room);
+    // Zəng üçün həmişə audio + video track olmalıdır (qarşı tərəfi qəbul edə bilmək üçün)
+    if (!S.localStream.getAudioTracks().length) S.localStream.addTrack(silentAudioTrack());
+    if (!S.camOn || !realTrack('video')) swapLocalTrack('video', blackVideoTrack());
+    applyMicEnabled();
+
+    S.inRoom = true;
+    el.previewVideo.srcObject = null;
+    if (!isDesktop) history.replaceState(null, '', `?room=${encodeURIComponent(room)}`);
+    el.lobby.classList.add('hidden');
+    el.room.classList.remove('hidden');
+    el.roomChipText.textContent = room;
+    el.phCodeText.textContent = room;
+    el.localAvatar.textContent = initial(S.name);
+    el.localCam.srcObject = S.localStream;
+    if (!S.hasMicDevice) sys('Mikrofon tapılmadı — yalnız eşidə bilərsən.', 'warn');
+    applyVolumes();
+    render();
+    wake();
+    startPeer();
+  } catch (e) {
+    console.error(e);
+    el.lobbyError.textContent = 'Xəta: ' + e.message;
+    S.inRoom = false;
+  } finally {
+    el.joinBtn.disabled = false;
+  }
+}
+
+// =====================================================================
+// PeerJS: host / guest + bərpa
+// =====================================================================
+function backoff() {
+  const d = Math.min(30000, 1500 * 2 ** S.retryN);
+  S.retryN = Math.min(S.retryN + 1, 10);
+  return d + Math.random() * 500;
+}
+
 function newPeer(id) {
   const p = id ? new Peer(id, { debug: 0 }) : new Peer({ debug: 0 });
+  p._opened = false;
   p.on('call', (c) => p === S.peer && onIncomingCall(c));
   p.on('disconnected', () => {
-    // Signaling server bağlantısı kəsildi. P2P (film, səs) davam edir; serverə yenidən qoşuluruq.
     if (p !== S.peer || p.destroyed || S.leaving) return;
-    setTimeout(() => {
-      if (p === S.peer && !p.destroyed && p.disconnected) {
-        try { p.reconnect(); } catch (e) { console.warn(e); }
-      }
-    }, 2000);
+    if (S.conn?.open) {
+      // Film davam edir — yalnız signaling serverə yenidən qoşuluruq (geri çəkilmə ilə)
+      clearTimeout(S.reconnectTimer);
+      S.reconnectTimer = setTimeout(() => {
+        if (p === S.peer && !p.destroyed && p.disconnected) { try { p.reconnect(); } catch (e) { console.warn(e); } }
+      }, backoff());
+    } else {
+      setStatus('Serverə qoşulmaq olmur, yenidən cəhd…', 'warn');
+      scheduleRetry(backoff());
+    }
   });
   return p;
 }
 
 function startPeer() {
-  if (S.leaving) return;
+  if (S.leaving || S.conn?.open) return;
   clearTimeout(S.retryTimer);
+  clearTimeout(S.reconnectTimer);
   teardownPeer();
   S.role = null;
   setStatus('Serverə qoşulur…', 'warn');
@@ -170,14 +341,21 @@ function startPeer() {
   S.peer = p;
   p.on('open', () => {
     if (p !== S.peer) return;
+    p._opened = true;
+    S.retryN = 0;
     S.role = 'host';
-    if (!S.conn) setStatus('Partner gözlənilir… otaq kodunu ona göndər', 'warn');
+    if (!S.conn) setStatus('Partner gözlənilir', 'warn');
+    render();
   });
   p.on('connection', (c) => p === S.peer && onIncomingConn(c));
   p.on('error', (err) => {
     if (p !== S.peer) return;
-    if (err.type === 'unavailable-id') becomeGuest(); // otaqda artıq host var
-    else onPeerError(err);
+    if (err.type === 'unavailable-id') {
+      // Yalnız ilk qeydiyyatda "otaqda host var" deməkdir; reconnect zamanı isə yarışdır — 'disconnected' təkrar edəcək
+      if (!p._opened) becomeGuest();
+      return;
+    }
+    onPeerError(err);
   });
 }
 
@@ -185,34 +363,35 @@ function becomeGuest() {
   teardownPeer();
   S.role = 'guest';
   setStatus('Otağa qoşulur…', 'warn');
-
   const p = newPeer();
   S.peer = p;
   p.on('open', () => {
     if (p !== S.peer || S.conn) return;
+    p._opened = true;
+    S.retryN = 0;
     setupConn(p.connect(ID_PREFIX + S.room, { reliable: true }));
   });
   p.on('connection', (c) => c.close()); // qonaq gələn data bağlantısı qəbul etmir
   p.on('error', (err) => {
     if (p !== S.peer) return;
-    if (err.type === 'peer-unavailable') scheduleRetry(800 + Math.random() * 1500); // host yoxdur → host ol
-    else onPeerError(err);
+    if (err.type === 'peer-unavailable') {
+      if (!S.conn?.open) scheduleRetry(800 + Math.random() * 1500); // host yoxdur → host ol
+      return;
+    }
+    onPeerError(err);
   });
 }
 
 function onPeerError(err) {
   console.warn('peer error:', err.type, err.message);
-  if (err.type === 'browser-incompatible') return setStatus('Bu brauzer WebRTC dəstəkləmir', 'warn');
-  if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(err.type)) {
-    // P2P bağlantı işləyirsə toxunmuruq — film davam edir
-    if (!S.conn?.open) {
-      setStatus('Serverə qoşulmaq olmur, yenidən cəhd edilir…', 'warn');
-      scheduleRetry(4000);
-    }
-  }
+  if (err.type === 'browser-incompatible') return setStatus('Bu brauzer WebRTC dəstəkləmir', 'err');
+  if (S.conn?.open) return; // P2P işləyir — toxunmuruq
+  setStatus('Serverə qoşulmaq olmur, yenidən cəhd…', 'warn');
+  scheduleRetry(backoff());
 }
 
 function scheduleRetry(ms) {
+  if (S.leaving) return;
   clearTimeout(S.retryTimer);
   S.retryTimer = setTimeout(startPeer, ms);
 }
@@ -228,69 +407,101 @@ function teardownPeer() {
 // Data bağlantısı
 // =====================================================================
 function onIncomingConn(conn) {
-  if (S.conn?.open) {
-    // Otaq doludur — üçüncü şəxsə bildir və bağla
-    conn.on('open', () => {
-      conn.send({ type: 'full' });
-      setTimeout(() => conn.close(), 1000);
-    });
-    return;
+  if (S.conn) {
+    const stale = !S.conn.open && Date.now() - S.connStartedAt > 20000;
+    if (!stale) {
+      conn.on('open', () => { conn.send({ type: 'full' }); setTimeout(() => conn.close(), 800); });
+      return;
+    }
+    closeConn();
   }
-  closeConn(); // yarımçıq köhnə bağlantı varsa
   setupConn(conn);
 }
 
 function setupConn(conn) {
   S.conn = conn;
+  S.connStartedAt = Date.now();
+  S.admitted = S.helloSeen = S.pendingAdmit = false;
   clearTimeout(S.connectTimer);
   S.connectTimer = setTimeout(() => {
     if (S.conn !== conn || conn.open) return;
     if (S.role === 'guest') {
-      sys('Otağa qoşulmaq alınmadı, yenidən cəhd edilir…', 'warn');
-      scheduleRetry(500);
+      if (S.failMsgs++ < 2) sys('Otağa qoşulmaq alınmadı, yenidən cəhd edilir…', 'warn');
+      scheduleRetry(backoff());
     } else {
       closeConn();
     }
   }, 20000);
 
+  // Sadə rate limit: saniyədə 40 mesajdan çoxu atılır
+  let win = 0, count = 0;
   conn.on('open', () => {
     if (S.conn !== conn) return;
     clearTimeout(S.connectTimer);
-    setStatus('✅ Bağlıdır', 'ok');
-    send({ type: 'hello', name: S.name, video: camOn() });
-    if (S.role === 'guest') callCam(); // kamera zəngini həmişə qonaq başladır
-    if (S.screenStream) callScreen(); // artıq paylaşırdımsa, yeni gələnə göndər
+    S.lastSeen = Date.now();
+    startHeartbeat(conn);
+    if (S.role === 'guest') {
+      send({ type: 'hello', name: S.name, video: S.camOn, mic: micLive(), token: getToken() });
+      setStatus('Otaq sahibinin təsdiqi gözlənilir…', 'warn');
+    } else {
+      setStatus('Biri qoşulur…', 'warn');
+    }
     render();
   });
-  conn.on('data', (d) => S.conn === conn && onData(d));
+  conn.on('data', (d) => {
+    if (S.conn !== conn) return;
+    const now = Date.now();
+    S.lastSeen = now;
+    if (now - win > 1000) { win = now; count = 0; }
+    if (++count > 40) return;
+    onData(d);
+  });
   conn.on('close', () => onConnClosed(conn));
   conn.on('error', (e) => console.warn('conn error:', e));
 }
 
+// Ölü bağlantını tez aşkarla (Wi-Fi düşdü, proqram çökdü): 15 san səs yoxdursa bağla
+function startHeartbeat(conn) {
+  clearInterval(S.hbTimer);
+  S.hbTimer = setInterval(() => {
+    if (S.conn !== conn) return clearInterval(S.hbTimer);
+    if (Date.now() - S.lastSeen > 15000) {
+      console.warn('partner cavab vermir — bağlantı bağlanır');
+      onConnClosed(conn);
+      conn.close();
+      return;
+    }
+    send({ type: 'ping' });
+  }, 5000);
+}
+
 function onConnClosed(conn) {
   if (S.conn !== conn) return;
-  const wasReady = S.peerReady;
+  const wasAdmitted = S.admitted;
   closeConn();
   if (S.leaving) return;
-  if (wasReady) sys(`${S.peerName} otaqdan çıxdı.`);
+  if (wasAdmitted) { sys(`${S.peerName} otaqdan çıxdı.`); Sound.play('leave'); }
   if (S.role === 'guest') {
-    // Host getdi → biz host olmağa çalışırıq (partner geri qayıdanda bizə qoşulacaq)
     setStatus('Bağlantı kəsildi, yenidən qoşulur…', 'warn');
     scheduleRetry(800 + Math.random() * 1500);
   } else {
-    setStatus('Partner gözlənilir…', 'warn');
+    setStatus('Partner gözlənilir', 'warn');
   }
 }
 
 function closeConn() {
   clearTimeout(S.connectTimer);
+  clearInterval(S.hbTimer);
   const c = S.conn;
-  S.conn = null;
-  for (const call of [S.camCall, S.screenIn, S.screenOut]) if (call) call.close();
-  S.camCall = S.screenIn = S.screenOut = null;
+  const calls = [S.camCall, S.screenIn, S.screenOut];
+  S.conn = S.camCall = S.screenIn = S.screenOut = null; // handler-lər təkrar zəng etməsin
+  for (const call of calls) if (call) call.close();
   S.remoteCam = S.remoteScreen = null;
   S.remoteVideoOn = false;
-  S.peerReady = false;
+  S.remoteMicOn = true;
+  S.admitted = S.helloSeen = false;
+  if (S.pendingAdmit) { S.pendingAdmit = false; hideModal(el.admit); }
+  Meters.setRemote(null);
   if (c) c.close();
   render();
 }
@@ -298,59 +509,185 @@ function closeConn() {
 function send(msg) {
   if (S.conn?.open) S.conn.send(msg);
 }
+const micLive = () => S.micOn && S.hasMicDevice;
 
 function onData(d) {
-  if (!d || typeof d !== 'object') return;
+  if (!d || typeof d !== 'object' || typeof d.type !== 'string') return;
   switch (d.type) {
-    case 'hello':
-      S.peerName = String(d.name || 'Partner').slice(0, 32);
-      S.peerReady = true;
+    case 'ping':
+      return;
+
+    case 'hello': // host ← qonaq
+      if (S.role !== 'host' || S.helloSeen) return;
+      S.helloSeen = true;
+      S.peerName = cleanName(d.name);
       S.remoteVideoOn = !!d.video;
-      el.remoteLabel.textContent = S.peerName;
-      el.remoteAvatar.textContent = initial(S.peerName);
-      setStatus(`✅ ${S.peerName} ilə bağlıdır`, 'ok');
-      sys(`${S.peerName} otağa qoşuldu 💜`);
+      S.remoteMicOn = d.mic !== false;
+      updatePeerLabels();
+      if (typeof d.token === 'string' && d.token && d.token === getToken()) admit();
+      else askAdmit();
+      return;
+
+    case 'welcome': // qonaq ← host
+      if (S.role !== 'guest' || S.admitted) return;
+      S.admitted = true;
+      S.fullTries = 0;
+      S.failMsgs = 0;
+      S.peerName = cleanName(d.name);
+      S.remoteVideoOn = !!d.video;
+      S.remoteMicOn = d.mic !== false;
+      if (typeof d.token === 'string' && /^[a-f0-9]{32}$/.test(d.token)) setToken(d.token);
+      updatePeerLabels();
+      onPartnerJoined();
+      send({ type: 'ready' });
+      callCam();
+      return;
+
+    case 'ready': // host ← qonaq (welcome emal olunub, ekran zəngini qəbul etməyə hazırdır)
+      if (S.role === 'host' && S.admitted && S.screenStream) callScreen();
+      return;
+
+    case 'denied':
+      if (S.role !== 'guest') return;
+      S.denied = true;
+      S.leaving = true;
+      clearTimeout(S.retryTimer);
+      teardownPeer();
+      setStatus('Qoşulma rədd edildi', 'err');
+      sys('Otaq sahibi qoşulmanı rədd etdi.', 'warn');
       render();
-      break;
+      return;
+
+    case 'full':
+      if (S.role !== 'guest') return;
+      closeConn();
+      if (++S.fullTries > 6) {
+        S.leaving = true;
+        teardownPeer();
+        setStatus('Otaq doludur', 'err');
+        sys('Bu otaqda artıq 2 nəfər var. Çıx və başqa kod seç.', 'warn');
+      } else {
+        setStatus('Otaq doludur, yenidən yoxlanılır…', 'warn');
+        scheduleRetry(5000);
+      }
+      return;
+  }
+
+  if (!S.admitted) return; // aşağıdakılar yalnız təsdiqlənmiş partnyordan
+  switch (d.type) {
     case 'chat':
-      addMsg(S.peerName, String(d.text || '').slice(0, 2000), false);
+      if (typeof d.text !== 'string') return;
+      onChat(d.text.slice(0, 2000));
       break;
     case 'media':
       S.remoteVideoOn = !!d.video;
+      S.remoteMicOn = d.mic !== false;
       render();
       break;
+    case 'react': {
+      const i = Number.isInteger(d.i) ? d.i : -1;
+      if (i >= 0 && i < REACTIONS.length) showReaction(REACTIONS[i], S.peerName);
+      break;
+    }
     case 'screen-start':
-      if (S.screenStream) {
+      if (S.screenStream && yieldShareTo()) {
         stopShare(false);
         sys(`${S.peerName} paylaşımı öz üzərinə götürdü.`);
       }
       break;
     case 'screen-stop':
-      if (S.screenIn) S.screenIn.close();
-      S.screenIn = null;
-      S.remoteScreen = null;
-      render();
-      break;
-    case 'full':
-      S.leaving = true; // yenidən cəhd etmə
-      clearTimeout(S.retryTimer);
-      teardownPeer();
-      setStatus('Otaq doludur', 'warn');
-      sys('Bu otaqda artıq 2 nəfər var. Çıx və başqa kod seç.', 'warn');
+      if (S.screenIn && (!d.id || S.screenIn.connectionId === d.id)) {
+        const c = S.screenIn;
+        S.screenIn = null;
+        S.remoteScreen = null;
+        c.close();
+        render();
+      }
       break;
   }
+}
+
+// Hər ikisi eyni anda paylaşmağa başlasa: host üstünlük qazanır (deterministik)
+function yieldShareTo() {
+  const fresh = Date.now() - S.shareStartedAt < 2000;
+  return !(fresh && S.role === 'host');
+}
+
+// ---------- Təsdiq (admission) ----------
+function askAdmit() {
+  S.pendingAdmit = true;
+  el.admitName.textContent = S.peerName;
+  showModal(el.admit);
+  el.admitYes.focus();
+  Sound.play('knock');
+  setStatus(`${S.peerName} qoşulmaq istəyir`, 'warn');
+}
+el.admitYes.onclick = () => {
+  hideModal(el.admit);
+  if (S.pendingAdmit && S.conn?.open) admit();
+  S.pendingAdmit = false;
+};
+el.admitNo.onclick = () => {
+  hideModal(el.admit);
+  if (S.pendingAdmit && S.conn) {
+    const c = S.conn;
+    send({ type: 'denied' });
+    setTimeout(() => { if (S.conn === c) { closeConn(); setStatus('Partner gözlənilir', 'warn'); } }, 600);
+    sys(`${S.peerName} rədd edildi.`);
+  }
+  S.pendingAdmit = false;
+};
+
+function admit() {
+  S.admitted = true;
+  S.pendingAdmit = false;
+  let token = getToken();
+  if (!token) { token = randomHex(16); setToken(token); }
+  send({ type: 'welcome', name: S.name, video: S.camOn, mic: micLive(), token });
+  onPartnerJoined();
+}
+
+function onPartnerJoined() {
+  setStatus(`${S.peerName} ilə bağlıdır`, 'ok');
+  sys(`${S.peerName} otağa qoşuldu 💜`);
+  Sound.play('join');
+  render();
+}
+
+function updatePeerLabels() {
+  el.remoteLabel.textContent = S.peerName;
+  el.remoteAvatar.textContent = initial(S.peerName);
 }
 
 // =====================================================================
 // Media zəngləri
 // =====================================================================
+// Opus stereo + yüksək bitrate (film səsi üçün). Hər iki tərəfin SDP-sində olmalıdır.
+function stereoOpus(sdp) {
+  const m = sdp.match(/a=rtpmap:(\d+) opus\/48000\/2/i);
+  if (!m) return sdp;
+  const pt = m[1];
+  const extra = ['stereo=1', 'sprop-stereo=1', 'maxaveragebitrate=256000'];
+  const re = new RegExp(`a=fmtp:${pt} ([^\\r\\n]*)`);
+  if (re.test(sdp)) {
+    return sdp.replace(re, (_all, p) => {
+      const kept = p.split(';').map((x) => x.trim()).filter((x) => x && !/^(stereo|sprop-stereo|maxaveragebitrate)=/.test(x));
+      return `a=fmtp:${pt} ${kept.concat(extra).join(';')}`;
+    });
+  }
+  return sdp.replace(m[0], `${m[0]}\r\na=fmtp:${pt} ${extra.join(';')}`);
+}
+
 function onIncomingCall(call) {
-  if (!S.conn || call.peer !== S.conn.peer) return call.close(); // yalnız partnyordan
+  if (!S.conn || call.peer !== S.conn.peer || !S.admitted) return call.close(); // yalnız təsdiqlənmiş partnyordan
   const kind = call.metadata?.kind;
 
   if (kind === 'screen') {
-    if (S.screenIn) S.screenIn.close();
-    if (S.screenStream) stopShare(false);
+    if (S.screenStream) {
+      if (!yieldShareTo()) return call.close(); // eyni anda paylaşma — host qalib
+      stopShare(false);
+    }
+    if (S.screenIn) { const old = S.screenIn; S.screenIn = null; old.close(); }
     S.screenIn = call;
     call.on('stream', (s) => {
       if (S.screenIn !== call) return;
@@ -363,11 +700,11 @@ function onIncomingCall(call) {
       S.remoteScreen = null;
       render();
     });
-    call.on('error', (e) => console.warn('screen call:', e));
-    call.answer(); // yalnız qəbul edirik
+    call.on('error', (e) => console.warn('screen in:', e));
+    call.answer(undefined, { sdpTransform: stereoOpus });
     sys(`${S.peerName} ekranını paylaşır 🎬`);
   } else {
-    if (S.camCall) S.camCall.close();
+    if (S.camCall) { const old = S.camCall; S.camCall = null; old.close(); }
     S.camCall = call;
     wireCam(call);
     call.answer(S.localStream);
@@ -375,7 +712,7 @@ function onIncomingCall(call) {
 }
 
 function callCam() {
-  if (!S.peer || !S.conn) return;
+  if (!S.peer || !S.conn?.open || !S.admitted) return;
   const call = S.peer.call(S.conn.peer, S.localStream, { metadata: { kind: 'cam' } });
   S.camCall = call;
   wireCam(call);
@@ -385,31 +722,42 @@ function wireCam(call) {
   call.on('stream', (s) => {
     if (S.camCall !== call) return;
     S.remoteCam = s;
+    Meters.setRemote(s.getAudioTracks()[0] || null);
     render();
   });
   call.on('close', () => {
     if (S.camCall !== call) return;
     S.camCall = null;
     S.remoteCam = null;
+    Meters.setRemote(null);
     render();
+    // ICE düşdü, amma data bağlantısı sağdır → qonaq yenidən zəng edir
+    if (S.role === 'guest') {
+      setTimeout(() => { if (!S.camCall && S.conn?.open && S.admitted && !S.leaving) callCam(); }, 1500);
+    }
   });
   call.on('error', (e) => console.warn('cam call:', e));
 }
 
 function callScreen() {
-  if (!S.peer || !S.conn?.open || !S.screenStream) return;
-  if (S.screenOut) S.screenOut.close();
+  if (!S.peer || !S.conn?.open || !S.admitted || !S.screenStream) return;
+  if (S.screenOut) { const o = S.screenOut; S.screenOut = null; o.close(); }
   send({ type: 'screen-start' });
-  const call = S.peer.call(S.conn.peer, S.screenStream, { metadata: { kind: 'screen' } });
+  const call = S.peer.call(S.conn.peer, S.screenStream, { metadata: { kind: 'screen' }, sdpTransform: stereoOpus });
   S.screenOut = call;
-  call.on('close', () => S.screenOut === call && (S.screenOut = null));
+  call.on('close', () => {
+    if (S.screenOut !== call) return;
+    S.screenOut = null;
+    // Yalnız bu zəng düşübsə (ICE), paylaşım davam edirsə yenidən zəng et
+    setTimeout(() => {
+      if (!S.screenOut && S.screenStream && S.conn?.open && S.admitted && !S.leaving) callScreen();
+    }, 1500);
+  });
   call.on('error', (e) => console.warn('screen out:', e));
   const pc = call.peerConnection;
-  if (pc) {
-    pc.addEventListener('connectionstatechange', () => {
-      if (pc.connectionState === 'connected') tuneSenders(pc);
-    });
-  }
+  pc?.addEventListener('connectionstatechange', () => {
+    if (pc.connectionState === 'connected') tuneSenders(pc);
+  });
 }
 
 async function tuneSenders(pc) {
@@ -430,31 +778,34 @@ async function tuneSenders(pc) {
 // =====================================================================
 // Ekran paylaşımı
 // =====================================================================
-function startShare() {
-  if (isDesktop) openPicker();
-  else captureDisplay(true);
+function toggleShare() {
+  if (!canShare) return;
+  if (S.screenStream) stopShare();
+  else if (isDesktop) openPicker();
+  else captureDisplay(true, false);
 }
 
-async function captureDisplay(wantAudio) {
+async function captureDisplay(wantAudio, fromPicker) {
   try {
     const opts = {
       video: { frameRate: { ideal: 30 }, width: { ideal: 1920 }, height: { ideal: 1080 } },
       // Film səsi üçün emal söndürülür; restrictOwnAudio — tətbiqin öz səsini (partnyorun səsi) çıxarır
       audio: wantAudio
-        ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false, restrictOwnAudio: true }
+        ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false, restrictOwnAudio: true, channelCount: 2 }
         : false,
     };
     if (!isDesktop) Object.assign(opts, { systemAudio: 'include', selfBrowserSurface: 'exclude', surfaceSwitching: 'include' });
-    const stream = await navigator.mediaDevices.getDisplayMedia(opts);
-    setupShare(stream, wantAudio);
+    setupShare(await navigator.mediaDevices.getDisplayMedia(opts), wantAudio);
   } catch (e) {
-    if (e.name !== 'NotAllowedError' && e.name !== 'AbortError') sys('Ekran paylaşımı alınmadı: ' + e.message, 'warn');
+    if (fromPicker) sys('Seçilən mənbə tutula bilmədi — pəncərə bağlanıb ola bilər, yenidən cəhd et.', 'warn');
+    else if (e.name !== 'NotAllowedError' && e.name !== 'AbortError') sys('Ekran paylaşımı alınmadı: ' + e.message, 'warn');
   }
 }
 
 function setupShare(stream, wantAudio) {
   if (S.screenStream) stopShare();
   S.screenStream = stream;
+  S.shareStartedAt = Date.now();
   const v = stream.getVideoTracks()[0];
   if (v) {
     v.contentHint = 'motion'; // film: kəskinlikdən çox axıcılıq vacibdir
@@ -462,13 +813,11 @@ function setupShare(stream, wantAudio) {
   }
   const a = stream.getAudioTracks()[0];
   if (wantAudio && !a) {
-    sys(isDesktop
-      ? '⚠️ Səs tutulmadı — yalnız görüntü gedir.'
+    sys(isDesktop ? '⚠️ Səs tutulmadı — yalnız görüntü gedir.'
       : '⚠️ Səs paylaşılmır! Tab seçərkən "Share tab audio" işarələ.', 'warn');
   }
   if (a && isDesktop && a.getSettings().restrictOwnAudio !== true) {
-    sys('ℹ️ Sistem səsi paylaşılır. Partnyor öz səsini exo kimi eşidirsə, sən qulaqlıqla danışanda ' +
-        '🗣️ səsini azalt və ya mikrofonu söndür.', 'warn');
+    sys('ℹ️ Sistem səsi paylaşılır. Partnyor öz səsini exo kimi eşidirsə, qulaqlıq tax və Partner səsini bir az azalt.', 'warn');
   }
   callScreen();
   render();
@@ -478,10 +827,11 @@ function stopShare(notify = true) {
   const stream = S.screenStream;
   if (!stream) return;
   S.screenStream = null;
-  stream.getTracks().forEach((t) => t.stop());
-  if (S.screenOut) S.screenOut.close();
+  const out = S.screenOut;
   S.screenOut = null;
-  if (notify) send({ type: 'screen-stop' });
+  if (notify) send({ type: 'screen-stop', id: out?.connectionId });
+  stream.getTracks().forEach((t) => t.stop());
+  if (out) out.close();
   render();
 }
 
@@ -494,9 +844,8 @@ document.querySelectorAll('.tab').forEach((tab) => {
     loadSources();
   };
 });
-el.pickerClose.onclick = closePicker;
-el.picker.onclick = (e) => e.target === el.picker && closePicker();
-document.addEventListener('keydown', (e) => e.key === 'Escape' && closePicker());
+el.pickerClose.onclick = () => hideModal(el.picker);
+el.picker.addEventListener('mousedown', (e) => e.target === el.picker && hideModal(el.picker));
 
 function openPicker() {
   const win = window.desktop.platform === 'win32';
@@ -504,68 +853,377 @@ function openPicker() {
   el.pickerHint.textContent = win
     ? 'Pəncərə seçsən də, səs bütün sistemdən gəlir — başqa proqramların səsini (musiqi, bildiriş) söndür.'
     : 'Bu əməliyyat sistemində tətbiq sistem səsini paylaşa bilmir, yalnız görüntü gedəcək.';
-  el.picker.classList.remove('hidden');
+  showModal(el.picker);
   loadSources();
 }
 
-function closePicker() {
-  el.picker.classList.add('hidden');
-}
-
 async function loadSources() {
-  el.sources.textContent = 'Yüklənir…';
+  el.sources.replaceChildren(...Array.from({ length: 6 }, () => Object.assign(document.createElement('div'), { className: 'skeleton' })));
   let list = [];
   try {
     list = await window.desktop.getSources();
   } catch (e) {
-    el.sources.textContent = 'Mənbələr alınmadı: ' + e.message;
+    el.sources.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'Mənbələr alınmadı: ' + e.message }));
     return;
   }
   const items = list.filter((s) => (pickerKind === 'screen' ? s.isScreen : !s.isScreen));
-  el.sources.textContent = items.length ? '' : 'Heç nə tapılmadı';
-  for (const s of items) {
+  if (!items.length) {
+    el.sources.replaceChildren(Object.assign(document.createElement('div'), {
+      className: 'empty',
+      textContent: pickerKind === 'window' ? 'Açıq pəncərə tapılmadı — "Ekranlar" tabına bax.' : 'Heç nə tapılmadı',
+    }));
+    return;
+  }
+  el.sources.replaceChildren(...items.map((s) => {
     const btn = document.createElement('button');
+    btn.type = 'button';
     btn.className = 'source';
     btn.title = s.name;
-    let thumb;
-    if (s.thumb) {
-      thumb = document.createElement('img');
-      thumb.src = s.thumb;
-      thumb.alt = '';
-    } else {
-      thumb = document.createElement('div');
-      thumb.className = 'noimg';
-    }
-    const label = document.createElement('span');
-    label.textContent = s.name;
+    const thumb = s.thumb ? Object.assign(document.createElement('img'), { src: s.thumb, alt: '' })
+      : Object.assign(document.createElement('div'), { className: 'noimg' });
+    const label = Object.assign(document.createElement('span'), { textContent: s.name });
     btn.append(thumb, label);
     btn.onclick = () => pickSource(s.id);
-    el.sources.append(btn);
-  }
+    return btn;
+  }));
+  el.sources.querySelector('.source')?.focus();
 }
 
 async function pickSource(id) {
-  const audio = window.desktop.platform === 'win32' && el.audioCheck.checked;
-  await window.desktop.selectSource(id, audio);
-  closePicker();
-  await captureDisplay(audio);
+  if (el.sources.classList.contains('busy')) return; // iki dəfə klik
+  el.sources.classList.add('busy');
+  try {
+    const audio = window.desktop.platform === 'win32' && el.audioCheck.checked;
+    await window.desktop.selectSource(id, audio);
+    hideModal(el.picker);
+    await captureDisplay(audio, true);
+  } finally {
+    el.sources.classList.remove('busy');
+  }
 }
 
 // =====================================================================
-// UI
+// Mikrofon / kamera
+// =====================================================================
+function applyMicEnabled() {
+  S.localStream.getAudioTracks().forEach((t) => { if (!SYNTH.has(t)) t.enabled = S.micOn; });
+}
+
+async function toggleMic() {
+  if (!S.hasMicDevice) {
+    // Mikrofon yox idi — yenidən cəhd et (məs. sonradan qoşulub)
+    const s = await acquire(true, false);
+    const t = s?.getAudioTracks()[0];
+    if (!t) { if (S.inRoom) sys('Mikrofon tapılmadı.', 'warn'); return; }
+    S.hasMicDevice = true;
+    S.micOn = true;
+    swapLocalTrack('audio', t);
+  } else {
+    S.micOn = !S.micOn;
+    applyMicEnabled();
+  }
+  store.set('wp-mic', S.micOn ? '1' : '0');
+  send({ type: 'media', video: S.camOn, mic: micLive() });
+  renderPreview();
+  render();
+}
+
+let camBusy = false;
+async function toggleCam() {
+  if (camBusy) return;
+  camBusy = true;
+  try {
+    if (S.camOn) {
+      // Kameranı həqiqətən söndür (LED də sönür), zəngə qara kadr gedir
+      S.camOn = false;
+      if (S.inRoom) swapLocalTrack('video', blackVideoTrack());
+      else { const v = realTrack('video'); if (v) { S.localStream.removeTrack(v); v.stop(); } }
+    } else {
+      const s = await acquire(false, true);
+      const t = s?.getVideoTracks()[0];
+      if (!t) { if (S.inRoom) sys('Kamera tapılmadı.', 'warn'); S.camOn = false; renderPreview(); return; }
+      S.camOn = true;
+      swapLocalTrack('video', t);
+    }
+    store.set('wp-cam', S.camOn ? '1' : '0');
+    send({ type: 'media', video: S.camOn, mic: micLive() });
+    renderPreview();
+    render();
+  } finally {
+    camBusy = false;
+  }
+}
+
+// =====================================================================
+// Danışma göstəricisi (yaşıl çərçivə) + lobby səviyyə ölçəni
+// =====================================================================
+const Meters = {
+  local: null, remote: null,
+  setLocal(track) {
+    if (this.local?.track === track) return;
+    this.local?.stop();
+    this.local = track ? createMeter(track) : null;
+  },
+  setRemote(track) {
+    if (this.remote?.track === track) return;
+    this.remote?.stop();
+    this.remote = track ? createMeter(track) : null;
+  },
+};
+setInterval(() => {
+  const l = Meters.local && micLive() ? Meters.local.level() : 0;
+  if (!S.inRoom) {
+    el.pvMeter.style.width = `${Math.min(100, l * 400)}%`;
+    return;
+  }
+  el.localTile.classList.toggle('speaking', l > 0.06);
+  const r = Meters.remote && S.remoteMicOn ? Meters.remote.level() : 0;
+  el.remoteTile.classList.toggle('speaking', r > 0.06);
+}, 120);
+
+// =====================================================================
+// Bağlantı keyfiyyəti
+// =====================================================================
+const prevStats = new Map();
+async function pollStats() {
+  if (!S.inRoom) return;
+  const call = S.screenIn || S.screenOut || S.camCall;
+  const pc = call?.peerConnection;
+  if (!S.admitted || !pc || pc.connectionState === 'closed') return setQuality(null);
+  let report;
+  try { report = await pc.getStats(); } catch { return; }
+
+  let pair = null;
+  report.forEach((r) => { if (r.type === 'transport' && r.selectedCandidatePairId) pair = report.get(r.selectedCandidatePairId); });
+  if (!pair) report.forEach((r) => { if (!pair && r.type === 'candidate-pair' && r.state === 'succeeded' && r.nominated) pair = r; });
+  const local = pair && report.get(pair.localCandidateId);
+  const remote = pair && report.get(pair.remoteCandidateId);
+
+  let v = null;
+  const bytesOf = (x) => x?.bytesReceived ?? x?.bytesSent ?? 0;
+  report.forEach((r) => {
+    if ((r.type === 'inbound-rtp' || r.type === 'outbound-rtp') && r.kind === 'video' && (!v || bytesOf(r) > bytesOf(v))) v = r;
+  });
+
+  let kbps = null, loss = null;
+  if (v) {
+    const key = `${call.connectionId}:${v.id}`;
+    const bytes = bytesOf(v);
+    const prev = prevStats.get(key);
+    if (prev && v.timestamp > prev.ts) {
+      kbps = ((bytes - prev.bytes) * 8) / ((v.timestamp - prev.ts) / 1000) / 1000;
+      if (v.type === 'inbound-rtp') {
+        const lost = (v.packetsLost ?? 0) - prev.lost;
+        const got = (v.packetsReceived ?? 0) - prev.got;
+        loss = lost + got > 0 ? (100 * Math.max(0, lost)) / (lost + got) : 0;
+      }
+    }
+    prevStats.set(key, { bytes, ts: v.timestamp, lost: v.packetsLost ?? 0, got: v.packetsReceived ?? 0 });
+    if (prevStats.size > 20) prevStats.delete(prevStats.keys().next().value);
+  }
+
+  const rtt = pair?.currentRoundTripTime != null ? Math.round(pair.currentRoundTripTime * 1000) : null;
+  let level = 'none';
+  if (rtt != null) {
+    const l = loss ?? 0;
+    level = rtt < 120 && l < 1 ? 'good' : rtt < 300 && l < 4 ? 'ok' : 'poor';
+  }
+  setQuality({
+    level, rtt, kbps, loss,
+    relay: [local, remote].some((c) => c?.candidateType === 'relay'),
+    fps: v?.framesPerSecond, w: v?.frameWidth, h: v?.frameHeight,
+    dir: v?.type === 'outbound-rtp' ? 'out' : 'in',
+    limit: v?.qualityLimitationReason && v.qualityLimitationReason !== 'none' ? v.qualityLimitationReason : null,
+  });
+}
+setInterval(pollStats, 2000);
+
+function setQuality(q) {
+  const labels = { good: 'Əla', ok: 'Orta', poor: 'Zəif', none: '—' };
+  const level = q?.level || 'none';
+  el.qualityBars.className = `bars q-${level}`;
+  el.qualityLabel.textContent = q?.rtt != null ? `${q.rtt} ms` : '—';
+  el.qualityBtn.title = `Bağlantı keyfiyyəti: ${labels[level]}`;
+  const rows = q ? [
+    ['Keyfiyyət', labels[level]],
+    ['Bağlantı', q.relay ? 'Relay (TURN)' : 'Birbaşa (P2P)'],
+    ['Ping', q.rtt != null ? `${q.rtt} ms` : '—'],
+    [q.dir === 'out' ? 'Göndərilir' : 'Qəbul edilir', q.w ? `${q.w}×${q.h}${q.fps ? ` · ${Math.round(q.fps)} fps` : ''}` : '—'],
+    ['Bitrate', q.kbps != null ? (q.kbps >= 1000 ? `${(q.kbps / 1000).toFixed(1)} Mbps` : `${Math.round(q.kbps)} kbps`) : '—'],
+  ] : [['Vəziyyət', 'Partner bağlı deyil']];
+  if (q?.loss != null) rows.push(['Paket itkisi', `${q.loss.toFixed(1)}%`]);
+  if (q?.limit) rows.push(['Məhdudiyyət', { bandwidth: 'İnternet sürəti', cpu: 'Prosessor', other: 'Digər' }[q.limit] || q.limit]);
+  el.qualityList.replaceChildren(...rows.flatMap(([k, v]) => [
+    Object.assign(document.createElement('dt'), { textContent: k }),
+    Object.assign(document.createElement('dd'), { textContent: v }),
+  ]));
+}
+
+// =====================================================================
+// Reaksiyalar
+// =====================================================================
+el.reactTray.replaceChildren(...REACTIONS.map((e, i) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.setAttribute('role', 'menuitem');
+  b.setAttribute('aria-label', `Reaksiya ${e}`);
+  b.textContent = e;
+  b.append(Object.assign(document.createElement('kbd'), { textContent: String(i + 1) }));
+  b.onclick = () => sendReaction(i);
+  return b;
+}));
+
+const reactTimes = [];
+function sendReaction(i) {
+  const now = Date.now();
+  while (reactTimes.length && now - reactTimes[0] > 2000) reactTimes.shift();
+  if (reactTimes.length >= 6) return; // spam olmasın
+  reactTimes.push(now);
+  showReaction(REACTIONS[i], 'Sən');
+  send({ type: 'react', i });
+}
+
+function showReaction(emoji, who) {
+  if (el.reactLayer.childElementCount > 24) return;
+  const f = document.createElement('div');
+  f.className = 'float';
+  f.style.left = `${8 + Math.random() * 80}%`;
+  f.style.setProperty('--dx', `${Math.round(Math.random() * 120 - 60)}px`);
+  f.append(Object.assign(document.createElement('b'), { textContent: emoji }),
+    Object.assign(document.createElement('small'), { textContent: who }));
+  const done = () => f.remove();
+  f.addEventListener('animationend', done, { once: true });
+  setTimeout(done, 4000);
+  el.reactLayer.append(f);
+}
+
+// =====================================================================
+// Çat
+// =====================================================================
+el.chatForm.onsubmit = (e) => {
+  e.preventDefault();
+  const text = el.chatInput.value.trim();
+  if (!text) return;
+  if (!S.conn?.open || !S.admitted) return sys('Partner hələ qoşulmayıb.', 'warn');
+  send({ type: 'chat', text });
+  addMsg(S.name, text, true);
+  el.chatInput.value = '';
+};
+
+function onChat(text) {
+  addMsg(S.peerName, text, false);
+  const open = el.room.classList.contains('chat-open');
+  if (!open) {
+    S.unread++;
+    el.unread.textContent = S.unread > 9 ? '9+' : String(S.unread);
+    el.unread.classList.remove('hidden');
+    showToast(S.peerName, text);
+  }
+  if (!open || document.hidden) Sound.play('msg');
+}
+
+function addMsg(who, text, me) {
+  const li = document.createElement('li');
+  if (me) li.className = 'me';
+  const w = Object.assign(document.createElement('span'), {
+    className: 'who',
+    textContent: `${who} · ${new Date().toLocaleTimeString('az-AZ', { hour: '2-digit', minute: '2-digit', hour12: false })}`,
+  });
+  li.append(w, document.createTextNode(text)); // textContent → HTML injection yoxdur
+  appendMsg(li);
+}
+function sys(text, kind) {
+  appendMsg(Object.assign(document.createElement('li'), { className: `sys ${kind || ''}`, textContent: text }));
+}
+function appendMsg(li) {
+  const m = el.messages;
+  const atBottom = m.scrollHeight - m.scrollTop - m.clientHeight < 40;
+  m.append(li);
+  while (m.childElementCount > MAX_CHAT_ITEMS) m.firstElementChild.remove();
+  if (atBottom) m.scrollTop = m.scrollHeight;
+}
+
+function showToast(who, text) {
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.append(Object.assign(document.createElement('b'), { textContent: who }), document.createTextNode(text.slice(0, 220)));
+  el.toasts.append(t);
+  while (el.toasts.childElementCount > 3) el.toasts.firstElementChild.remove();
+  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 450); }, 6000);
+}
+
+function toggleChat(force) {
+  const open = force ?? !el.room.classList.contains('chat-open');
+  el.room.classList.toggle('chat-open', open);
+  el.chatBtn.setAttribute('aria-pressed', String(open));
+  if (open) {
+    S.unread = 0;
+    el.unread.classList.add('hidden');
+    el.toasts.replaceChildren();
+    el.messages.scrollTop = el.messages.scrollHeight;
+    setTimeout(() => el.chatInput.focus(), 50);
+  } else if (document.activeElement === el.chatInput) {
+    el.chatInput.blur();
+  }
+  wake();
+}
+
+// =====================================================================
+// UI vəziyyəti
 // =====================================================================
 function render() {
+  if (!S.inRoom) return;
   const stageSrc = S.remoteScreen || S.screenStream || null;
   setSrc(el.stageVideo, stageSrc);
   el.stageVideo.muted = !S.remoteScreen; // öz ekranımın səsini ikinci dəfə eşitməyək
   el.placeholder.classList.toggle('hidden', !!stageSrc);
+  renderPlaceholder();
 
-  el.remoteCamBox.classList.toggle('hidden', !S.conn);
+  el.remoteTile.classList.toggle('hidden', !S.admitted);
   setSrc(el.remoteCam, S.remoteCam);
   el.remoteAvatar.classList.toggle('hidden', !!S.remoteCam && S.remoteVideoOn);
+  el.remoteMicOff.classList.toggle('hidden', S.remoteMicOn);
+  el.localAvatar.classList.toggle('hidden', S.camOn);
+  el.localMicOff.classList.toggle('hidden', micLive());
 
-  el.share.classList.toggle('active', !!S.screenStream);
-  el.share.textContent = S.screenStream ? '⏹ Paylaşımı dayandır' : '🖥️ Ekranı paylaş';
+  el.micBtn.setAttribute('aria-pressed', String(micLive()));
+  setIcon(el.micBtn, micLive() ? 'mic' : 'mic-off');
+  el.camBtn.setAttribute('aria-pressed', String(S.camOn));
+  setIcon(el.camBtn, S.camOn ? 'cam' : 'cam-off');
+
+  el.shareBtn.disabled = !canShare;
+  el.shareBtn.classList.toggle('active', !!S.screenStream);
+  setIcon(el.shareBtn, S.screenStream ? 'share-off' : 'share');
+  el.shareLabel.textContent = S.screenStream ? 'Dayandır' : 'Ekranı paylaş';
+  el.shareBtn.title = S.screenStream ? 'Paylaşımı dayandır (S)' : 'Ekranı paylaş (S)';
+  if (!stageSrc) document.body.classList.remove('idle');
+}
+
+function renderPlaceholder() {
+  let title, text, code = false, share = false;
+  if (S.denied) {
+    title = 'Qoşulma rədd edildi';
+    text = 'Otaq sahibi səni qəbul etmədi. Çıx və kodu yoxla.';
+  } else if (S.admitted) {
+    title = 'Hər şey hazırdır 🍿';
+    text = canShare ? 'Filmi aç və ekranı paylaş — və ya partnyorunun paylaşmasını gözlə.' : 'Partnyorun ekranı paylaşanda film burada görünəcək.';
+    share = canShare;
+  } else if (S.role === 'guest' && S.conn?.open) {
+    title = 'Təsdiq gözlənilir';
+    text = 'Otaq sahibi səni qəbul etməlidir.';
+  } else if (S.role === 'host') {
+    title = 'Partner gözlənilir';
+    text = 'Bu kodu partnyoruna göndər:';
+    code = true;
+  } else {
+    title = 'Qoşulur…';
+    text = 'Otağa bağlantı qurulur.';
+    code = true;
+  }
+  el.phTitle.textContent = title;
+  el.phText.textContent = text;
+  el.phCode.classList.toggle('hidden', !code);
+  el.phShare.classList.toggle('hidden', !share);
 }
 
 function setSrc(video, stream) {
@@ -575,102 +1233,172 @@ function setSrc(video, stream) {
   }
 }
 
-const camOn = () => S.hasCam && S.localStream.getVideoTracks().some((t) => t.enabled);
-const micOn = () => S.hasMic && S.localStream.getAudioTracks().some((t) => t.enabled);
-
-function updateLocalUI() {
-  el.mic.disabled = !S.hasMic;
-  el.cam.disabled = !S.hasCam;
-  el.mic.classList.toggle('off', !micOn());
-  el.cam.classList.toggle('off', !camOn());
-  el.localAvatar.classList.toggle('hidden', camOn());
-}
-
-el.mic.onclick = () => {
-  if (!S.hasMic) return;
-  const on = !micOn();
-  S.localStream.getAudioTracks().forEach((t) => (t.enabled = on));
-  updateLocalUI();
-};
-el.cam.onclick = () => {
-  if (!S.hasCam) return;
-  const on = !camOn();
-  S.localStream.getVideoTracks().forEach((t) => (t.enabled = on));
-  updateLocalUI();
-  send({ type: 'media', video: on });
-};
-el.share.onclick = () => (S.screenStream ? stopShare() : startShare());
-el.volume.oninput = () => (el.stageVideo.volume = +el.volume.value);
-el.voiceVolume.oninput = () => (el.remoteCam.volume = +el.voiceVolume.value);
-el.fs.onclick = () => (document.fullscreenElement ? document.exitFullscreen() : el.stage.requestFullscreen());
-el.stageVideo.ondblclick = el.fs.onclick;
-el.chatToggle.onclick = () => el.chat.classList.toggle('hidden');
-el.leave.onclick = () => {
-  S.leaving = true;
-  clearTimeout(S.retryTimer);
-  stopShare();
-  teardownPeer();
-  S.localStream?.getTracks().forEach((t) => t.stop());
-  location.reload();
-};
-window.addEventListener('beforeunload', () => S.peer?.destroy()); // serverdə ID dərhal azad olsun
-
-el.copy.onclick = async () => {
-  const text = isDesktop
-    ? S.room
-    : `${location.origin}${location.pathname}?room=${encodeURIComponent(S.room)}`;
-  try {
-    await navigator.clipboard.writeText(text);
-    flash(el.copy, '✔ Kopyalandı');
-  } catch {
-    prompt('Bunu partnyoruna göndər:', text);
-  }
-};
-
-el.chatForm.onsubmit = (e) => {
-  e.preventDefault();
-  const text = el.chatInput.value.trim();
-  if (!text) return;
-  if (!S.conn?.open) return sys('Partner hələ qoşulmayıb.', 'warn');
-  send({ type: 'chat', text });
-  addMsg(S.name, text, true);
-  el.chatInput.value = '';
-};
-
-function addMsg(who, text, me) {
-  const li = document.createElement('li');
-  if (me) li.className = 'me';
-  const w = document.createElement('span');
-  w.className = 'who';
-  w.textContent = `${who} · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-  li.append(w, document.createTextNode(text)); // textContent → HTML injection yoxdur
-  appendMsg(li);
-}
-
-function sys(text, kind) {
-  const li = document.createElement('li');
-  li.className = `sys ${kind || ''}`;
-  li.textContent = text;
-  appendMsg(li);
-}
-
-function appendMsg(li) {
-  const atBottom = el.messages.scrollHeight - el.messages.scrollTop - el.messages.clientHeight < 40;
-  el.messages.append(li);
-  if (atBottom) el.messages.scrollTop = el.messages.scrollHeight;
-}
-
 function setStatus(text, kind) {
-  el.status.textContent = text;
+  el.statusText.textContent = text;
   el.status.className = `status ${kind || ''}`;
 }
 
-function flash(btn, text) {
-  const old = btn.textContent;
-  btn.textContent = text;
-  setTimeout(() => (btn.textContent = old), 1500);
+// ---------- Səs səviyyələri ----------
+function applyVolumes() {
+  const clamp = (x) => (Number.isFinite(x) ? Math.min(1, Math.max(0, x)) : 1);
+  const v = clamp(Number(store.get('wp-vol', '1')));
+  const p = clamp(Number(store.get('wp-voice', '1')));
+  el.volume.value = v;
+  el.voiceVolume.value = p;
+  el.stageVideo.volume = v;
+  el.remoteCam.volume = p;
+  el.volumeOut.textContent = `${Math.round(v * 100)}%`;
+  el.voiceOut.textContent = `${Math.round(p * 100)}%`;
+}
+el.volume.oninput = () => { store.set('wp-vol', el.volume.value); applyVolumes(); };
+el.voiceVolume.oninput = () => { store.set('wp-voice', el.voiceVolume.value); applyVolumes(); };
+
+// ---------- Popover və modallar ----------
+const POPS = [[el.reactBtn, el.reactTray], [el.volBtn, el.volPop], [el.qualityBtn, el.qualityPop]];
+function setPops(pop, open) {
+  for (const [b, p] of POPS) {
+    const on = p === pop && open;
+    p.classList.toggle('hidden', !on);
+    b.setAttribute('aria-expanded', String(on));
+  }
+}
+function togglePop(btn, pop, force) {
+  const open = pop ? (force ?? pop.classList.contains('hidden')) : false;
+  setPops(pop, open);
+  if (open && pop === el.qualityPop) pollStats();
+  wake();
+}
+const anyPopOpen = () => POPS.some(([, p]) => !p.classList.contains('hidden'));
+for (const [b, p] of POPS) b.onclick = (e) => { e.stopPropagation(); togglePop(b, p); };
+document.addEventListener('mousedown', (e) => {
+  if (!e.target.closest?.('.pop-wrap') && anyPopOpen()) togglePop(null, null, false);
+});
+
+let lastFocus = null;
+function showModal(m) {
+  lastFocus = document.activeElement;
+  m.classList.remove('hidden');
+  document.body.classList.remove('idle');
+}
+function hideModal(m) {
+  if (m.classList.contains('hidden')) return;
+  m.classList.add('hidden');
+  if (lastFocus?.isConnected) lastFocus.focus();
+}
+const openModal = () => [el.admit, el.picker, el.help].find((m) => !m.classList.contains('hidden'));
+el.helpBtn.onclick = () => showModal(el.help);
+el.helpClose.onclick = () => hideModal(el.help);
+el.help.addEventListener('mousedown', (e) => e.target === el.help && hideModal(el.help));
+
+// ---------- Düymələr ----------
+el.micBtn.onclick = () => toggleMic();
+el.camBtn.onclick = () => toggleCam();
+el.shareBtn.onclick = () => toggleShare();
+el.phShare.onclick = () => toggleShare();
+el.chatBtn.onclick = () => toggleChat();
+el.chatClose.onclick = () => toggleChat(false);
+el.fsBtn.onclick = () => toggleFullscreen();
+el.stageVideo.ondblclick = () => toggleFullscreen();
+el.camsToggle.onclick = () => toggleCams();
+el.soundBtn.onclick = () => toggleSound();
+el.roomChip.onclick = () => copyText(inviteText(S.room), el.roomChip);
+el.phCode.onclick = () => copyText(inviteText(S.room), el.phCode);
+el.leaveBtn.onclick = leave;
+
+function toggleFullscreen() {
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  else el.room.requestFullscreen().catch(() => {}); // bütün otaq: dock və çat da görünsün
+}
+document.addEventListener('fullscreenchange', () => {
+  const fs = !!document.fullscreenElement;
+  setIcon(el.fsBtn, fs ? 'min' : 'max');
+  el.fsBtn.title = fs ? 'Tam ekrandan çıx (F)' : 'Tam ekran (F)';
+});
+
+function toggleCams() {
+  const hidden = el.cams.classList.toggle('collapsed');
+  el.camsToggle.setAttribute('aria-pressed', String(!hidden));
 }
 
-function initial(n) {
-  return (n || '?').trim().charAt(0).toUpperCase() || '?';
+function toggleSound() {
+  Sound.on = !Sound.on;
+  store.set('wp-sound', Sound.on ? '1' : '0');
+  el.soundBtn.setAttribute('aria-pressed', String(Sound.on));
+  setIcon(el.soundBtn, Sound.on ? 'bell' : 'bell-off');
+  if (Sound.on) Sound.play('msg');
 }
+el.soundBtn.setAttribute('aria-pressed', String(Sound.on));
+setIcon(el.soundBtn, Sound.on ? 'bell' : 'bell-off');
+
+function leave() {
+  S.leaving = true;
+  clearTimeout(S.retryTimer);
+  clearTimeout(S.reconnectTimer);
+  stopShare();
+  teardownPeer();
+  S.localStream.getTracks().forEach((t) => t.stop());
+  location.reload();
+}
+window.addEventListener('beforeunload', () => S.peer?.destroy()); // serverdə ID dərhal azad olsun
+
+// =====================================================================
+// Avtomatik gizlənən idarəetmə (film zamanı)
+// =====================================================================
+let idleTimer = null;
+let hoverChrome = false;
+function wake() {
+  document.body.classList.remove('idle');
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    if (!canIdle()) return;
+    setPops(null, false); // açıq qalan reaksiya/səs paneli film zamanı ekranı tutmasın
+    document.body.classList.add('idle');
+  }, 3000);
+}
+function canIdle() {
+  const a = document.activeElement;
+  return S.inRoom && !!(S.remoteScreen || S.screenStream) && !hoverChrome && !openModal()
+    && !(a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'));
+}
+['mousemove', 'mousedown', 'wheel', 'touchstart', 'keydown'].forEach((ev) =>
+  document.addEventListener(ev, wake, { passive: true }));
+for (const node of [el.dock, document.querySelector('.topbar'), el.cams]) {
+  node.addEventListener('mouseenter', () => { hoverChrome = true; wake(); });
+  node.addEventListener('mouseleave', () => { hoverChrome = false; wake(); });
+}
+
+// =====================================================================
+// Klaviatura qısayolları (fiziki düymə — klaviatura dilindən asılı deyil)
+// =====================================================================
+document.addEventListener('keydown', (e) => {
+  if (!S.inRoom || e.ctrlKey || e.metaKey || e.altKey) return;
+  const t = e.target;
+  if (e.key === 'Escape') {
+    const m = openModal();
+    if (m && m !== el.admit) { hideModal(m); return; }
+    if (anyPopOpen()) { togglePop(null, null, false); return; }
+    if (t?.tagName === 'INPUT') t.blur();
+    return;
+  }
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+  if (openModal()) return;
+  const actions = {
+    KeyM: toggleMic, KeyV: toggleCam, KeyS: toggleShare, KeyC: () => toggleChat(), KeyF: toggleFullscreen,
+    KeyR: () => togglePop(el.reactBtn, el.reactTray), KeyK: toggleCams, KeyN: toggleSound,
+  };
+  let handled = true;
+  if (actions[e.code]) actions[e.code]();
+  else if (/^Digit[1-8]$/.test(e.code) && !e.shiftKey) sendReaction(Number(e.code.slice(5)) - 1);
+  else if (e.key === '?' || (e.code === 'Slash' && e.shiftKey)) showModal(el.help);
+  else handled = false;
+  if (handled) e.preventDefault();
+});
+
+// =====================================================================
+// Başlanğıc
+// =====================================================================
+setQuality(null);
+renderPreview();
+startPreview().catch((e) => console.warn('preview', e));
+if (el.nameInput.value) el.joinBtn.focus();
+else el.nameInput.focus();
