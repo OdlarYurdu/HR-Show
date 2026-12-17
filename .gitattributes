@@ -1,0 +1,6 @@
+# Windows checkout-da (core.autocrlf) fayllar dəyişməsin — vendor hash yoxlaması bayt-bayt eyni fayl tələb edir
+* text=auto eol=lf
+src/vendor/** -text
+*.png binary
+*.ico binary
+*.jpg binary
