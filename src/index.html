@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob: mediastream:; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com" />
+  <title>Watch Party</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Giriş ekranı -->
+  <section id="lobby" class="lobby">
+    <div class="card">
+      <h1>🎬 Watch Party</h1>
+      <p class="muted">Birlikdə izləyin: ekran paylaşımı, çat və səs/video zəngi.</p>
+      <label>Adın
+        <input id="nameInput" maxlength="32" placeholder="Məs: Hacı" autocomplete="nickname" />
+      </label>
+      <label>Otaq kodu
+        <div class="row">
+          <input id="roomInput" maxlength="32" placeholder="məs: kino-gece-7f3k" />
+          <button id="randomBtn" class="ghost" type="button" title="Yeni kod yarat">🎲</button>
+        </div>
+      </label>
+      <label class="check"><input id="camCheck" type="checkbox" checked /> Kamera ilə qoşul</label>
+      <button id="joinBtn" class="primary">Otağa qoşul</button>
+      <p id="lobbyError" class="error"></p>
+      <p class="hint">Hər ikiniz eyni otaq kodunu yazın. Kodu 🎲 ilə yarat, partnyoruna göndər.</p>
+    </div>
+  </section>
+
+  <!-- Otaq -->
+  <section id="room" class="room hidden">
+    <main class="stage-wrap">
+      <header class="topbar">
+        <span id="status" class="status">Bağlanır…</span>
+        <span id="roomCode" class="code"></span>
+        <span class="spacer"></span>
+        <button id="copyBtn" class="ghost small">📋 Kodu kopyala</button>
+      </header>
+
+      <div id="stage" class="stage">
+        <video id="stageVideo" autoplay playsinline></video>
+        <div id="placeholder" class="placeholder">
+          <div>
+            <div class="big">📺</div>
+            <p>Hələ heç kim ekran paylaşmır.</p>
+            <p class="muted">Filmi aç, sonra aşağıdakı <b>Ekranı paylaş</b> düyməsini sıx.</p>
+          </div>
+        </div>
+        <div class="cams">
+          <div class="cam hidden" id="remoteCamBox">
+            <video id="remoteCam" autoplay playsinline></video>
+            <div class="avatar" id="remoteAvatar">?</div>
+            <span class="label" id="remoteLabel">Partner</span>
+          </div>
+          <div class="cam" id="localCamBox">
+            <video id="localCam" autoplay playsinline muted></video>
+            <div class="avatar" id="localAvatar">?</div>
+            <span class="label">Sən</span>
+          </div>
+        </div>
+      </div>
+
+      <footer class="controls">
+        <button id="micBtn" class="ctl" title="Mikrofon">🎙️</button>
+        <button id="camBtn" class="ctl" title="Kamera">📷</button>
+        <button id="shareBtn" class="ctl wide" title="Ekranı paylaş">🖥️ Ekranı paylaş</button>
+        <label class="vol" title="Filmin səsi">🎬
+          <input id="volume" type="range" min="0" max="1" step="0.05" value="1" />
+        </label>
+        <label class="vol" title="Partnyorun səsi">🗣️
+          <input id="voiceVolume" type="range" min="0" max="1" step="0.05" value="1" />
+        </label>
+        <button id="fsBtn" class="ctl" title="Tam ekran">⛶</button>
+        <button id="chatToggle" class="ctl" title="Çat">💬</button>
+        <button id="leaveBtn" class="ctl danger" title="Otaqdan çıx">⏏</button>
+      </footer>
+    </main>
+
+    <aside id="chat" class="chat">
+      <div class="chat-head">💬 Çat</div>
+      <ul id="messages" class="messages"></ul>
+      <form id="chatForm" class="chat-form">
+        <input id="chatInput" maxlength="2000" placeholder="Mesaj yaz…" autocomplete="off" />
+        <button class="primary" type="submit">➤</button>
+      </form>
+    </aside>
+  </section>
+
+  <!-- Ekran seçicisi (yalnız desktop tətbiqdə) -->
+  <div id="picker" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>Nəyi paylaşmaq istəyirsən?</h2>
+        <button id="pickerClose" class="ghost small">✕</button>
+      </div>
+      <div class="tabs">
+        <button class="tab active" data-kind="window">Pəncərələr</button>
+        <button class="tab" data-kind="screen">Ekranlar</button>
+      </div>
+      <div id="sources" class="sources"></div>
+      <label class="check" id="audioOpt"><input id="audioCheck" type="checkbox" checked /> Sistem səsini də paylaş (filmin səsi)</label>
+      <p class="hint" id="pickerHint"></p>
+    </div>
+  </div>
+
+  <script src="vendor/peerjs.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

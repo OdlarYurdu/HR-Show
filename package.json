@@ -1,0 +1,61 @@
+{
+  "name": "watchparty",
+  "productName": "Watch Party",
+  "version": "1.0.0",
+  "description": "İki nəfərlik birlikdə film izləmə: ekran paylaşımı, çat, səs/video zəngi",
+  "main": "main.js",
+  "author": "Watch Party",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/OdlarYurdu/HR-Show.git"
+  },
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "vendor": "node -e \"require('fs').copyFileSync(require.resolve('peerjs/dist/peerjs.min.js'),'src/vendor/peerjs.min.js')\"",
+    "dist": "electron-builder --win nsis --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.8.1",
+    "electron-builder": "^26.0.12",
+    "peerjs": "^1.5.5"
+  },
+  "build": {
+    "appId": "com.watchparty.desktop",
+    "productName": "Watch Party",
+    "artifactName": "WatchParty-Setup-${version}.${ext}",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Watch Party",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico"
+    }
+  }
+}
