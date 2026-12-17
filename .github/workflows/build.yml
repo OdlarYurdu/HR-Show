@@ -1,9 +1,9 @@
 name: Build Windows installer
 
 on:
-  push:
-    tags: ['v*']        # v1.0.0 kimi tag → Release yaranır
-  workflow_dispatch:     # Actions tabından əl ilə də işə salmaq olar
+  release:
+    types: [published]  # GitHub-da Release yaradılanda → .exe build olunub ona əlavə edilir
+  workflow_dispatch:     # Actions tabından əl ilə də işə salmaq olar (.exe artifact kimi)
 
 permissions:
   contents: write
@@ -32,9 +32,9 @@ jobs:
           path: dist/*.exe
           if-no-files-found: error
 
-      - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Attach installer to the release
+        if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ github.event.release.tag_name }}
           files: dist/*.exe
-          generate_release_notes: true

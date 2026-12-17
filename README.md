@@ -58,12 +58,12 @@ npm run dist         # dist/WatchParty-Setup-<versiya>.exe (Windows-da və ya wi
 ```
 
 ### Yeni versiya buraxmaq
-`package.json`-da `version`-u artır, sonra:
-```bash
-git tag v1.0.1 && git push origin v1.0.1
-```
-GitHub Actions Windows-da `.exe`-ni build edib **Releases**-ə avtomatik yükləyir
-(`.github/workflows/build.yml`). Actions tabında **Run workflow** ilə tag-sız da build etmək olar — `.exe` artifact kimi yüklənir.
+1. `package.json`-da `version`-u artır (məs. `1.0.1`), commit və push et.
+2. GitHub-da **Releases → Draft a new release** → yeni tag yaz (`v1.0.1`) → **Publish release**.
+3. GitHub Actions Windows-da `.exe`-ni build edib həmin Release-ə avtomatik əlavə edir (~5-10 dəq,
+   `.github/workflows/build.yml`).
+
+Actions tabında **Run workflow** ilə Release-siz də build etmək olar — `.exe` artifact kimi yüklənir.
 
 ### Brauzer versiyası
 `src/` qovluğu statik saytdır — Electron olmadan brauzerdə də işləyir (məs. GitHub Pages-də host etmək olar).
