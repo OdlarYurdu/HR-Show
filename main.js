@@ -204,6 +204,9 @@ function ensureFilm() {
   });
   film.setMenuBarVisibility(false);
   const wc = film.webContents;
+  // Səhifə yüklənərkən icra olunan skriptlər (reklam bloklayıcı, ölçü yoxlaması) 'did-stop-loading'-i gözləyir —
+  // ağır saytda (YouTube) 10-dan çox ola bilər, bu sızma deyil
+  wc.setMaxListeners(50);
   for (const ev of ['did-navigate', 'did-navigate-in-page', 'page-title-updated', 'did-start-loading', 'did-stop-loading']) {
     wc.on(ev, sendFilmState);
   }
@@ -482,6 +485,15 @@ function forwardInput(ev) {
 function init() {
   const ses = session.defaultSession;
   diag.hookConsole();
+  // Rədd edilmiş promise-lər (məs. reklam bloklayıcının saytda xəta verən skriptləri) — Node-un iki sətirlik
+  // xəbərdarlığı əvəzinə qısa, təkrarlanmayan jurnal sətri
+  const seenRejections = new Map();
+  process.on('unhandledRejection', (r) => {
+    const msg = String(r?.message || r).slice(0, 160);
+    const n = (seenRejections.get(msg) || 0) + 1;
+    seenRejections.set(msg, n);
+    if (n === 1 || n === 10 || n % 100 === 0) diag.log('M', `rədd edilmiş promise (${n}x):`, msg);
+  });
   diag.log('M', `Watch Party ${app.getVersion()} · Electron ${process.versions.electron} · Chrome ${process.versions.chrome} · ${process.platform} ${process.getSystemVersion?.() || ''} ${process.arch}`);
   try { const d = screen.getPrimaryDisplay(); diag.log('M', 'ekran:', `${d.size.width}x${d.size.height} DIP @${d.scaleFactor}x`, 'iş sahəsi', `${d.workArea.width}x${d.workArea.height}`); } catch {}
   app.on('render-process-gone', (_e, wc, d) => { if (!isFilm(wc)) diag.log('M', 'pəncərə prosesi düşdü:', d?.reason, d?.exitCode); });

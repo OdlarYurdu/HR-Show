@@ -123,8 +123,15 @@ function retryNow() {
   S.retryN = 0;
   scheduleRetry(150);
 }
-window.addEventListener('online', retryNow);
-navigator.connection?.addEventListener?.('change', retryNow);
+window.addEventListener('online', () => { diag('şəbəkə: online → yenidən qoşulma'); retryNow(); });
+// Brauzer "şəbəkə dəyişdi" siqnalını internet sürətinin təxmini dəyişəndə də göndərir (YouTube oynayanda
+// hər dəqiqə). Sağlam bağlantını qırıb yenidən qurmuruq — yalnız bağlantı artıq düşübsə dərhal cəhd edirik.
+// Asılı qalan bağlantını (5 GHz Wi-Fi) onsuz da 10 san-lik nəzarətçi tutur.
+navigator.connection?.addEventListener?.('change', () => {
+  if (S.peer && S.peer.open && !S.peer.disconnected && !S.peer.destroyed) return;
+  diag('şəbəkə dəyişdi → yenidən qoşulma');
+  retryNow();
+});
 
 function showRetryCountdown() {
   const left = Math.ceil((S.retryAt - Date.now()) / 1000);

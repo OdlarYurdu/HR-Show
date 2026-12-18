@@ -24,7 +24,11 @@ function log(src, ...parts) {
 function hookConsole() {
   for (const k of ['warn', 'error']) {
     const orig = console[k].bind(console);
-    console[k] = (...a) => { log('M', `[${k}]`, ...a); orig(...a); };
+    console[k] = (...a) => {
+      // Node-un rədd edilmiş promise xəbərdarlıqları ayrıca, qısa şəkildə yazılır (main.js) — təkrarlamırıq
+      if (!/^\(node:\d+\) UnhandledPromiseRejectionWarning/.test(String(a[0]))) log('M', `[${k}]`, ...a);
+      orig(...a);
+    };
   }
 }
 

@@ -153,6 +153,24 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
     ok(Date.now() - t1 < 15000, `Şəbəkə dəyişəndə dərhal yenidən qoşuldu (${((Date.now() - t1) / 1000).toFixed(1)} san) → otaq dolu`);
     await E.context().close();
   });
+  // 11. Brauzerin "şəbəkə dəyişdi" siqnalı (YouTube oynayanda sürət təxmini dəyişir) sağlam bağlantını qırmamalıdır
+  await t('şəbəkə siqnalı sağlam bağlantını qırmır', async () => {
+    const ctx = await b.newContext({ viewport: { width: 1100, height: 700 } });
+    const H = await ctx.newPage();
+    await H.goto(URL.replace(ROOM, ROOM + '-solo'));
+    await H.waitForFunction(() => S.hasMicDevice, null, { timeout: 10000 });
+    await H.fill('#nameInput', 'Solo');
+    await H.click('#joinBtn');
+    await waitText(H, '#statusText', 'gözlənilir', 25000);
+    const changed = await H.evaluate(async () => {
+      const before = S.peer;
+      for (let i = 0; i < 3; i++) { navigator.connection?.dispatchEvent(new Event('change')); await new Promise((r) => setTimeout(r, 300)); }
+      await new Promise((r) => setTimeout(r, 1500));
+      return { same: S.peer === before, open: S.peer?.open, status: document.querySelector('#statusText').textContent, hasConn: !!navigator.connection };
+    });
+    ok(!changed.hasConn || (changed.same && changed.open && changed.status.includes('gözlənilir')), `"change" hadisəsindən sonra bağlantı yerində qalır (${JSON.stringify(changed)})`);
+    await ctx.close();
+  });
   await b.close();
   console.log(fails ? `\n${fails} FAIL` : '\nALL PASS');
   process.exit(fails ? 1 : 0);

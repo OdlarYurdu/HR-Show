@@ -75,7 +75,7 @@ function watchShareQuality(v) {
 }
 setInterval(pollStats, 2000);
 
-let lastQualityLog = '';
+let lastQualityLog = 'yoxdur'; // başlanğıcda "yoxdur" yazılmasın
 function setQuality(q) {
   const labels = { good: 'Əla', ok: 'Orta', poor: 'Zəif', none: '—' };
   const level = q?.level || 'none';
