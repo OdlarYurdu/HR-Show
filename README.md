@@ -1,4 +1,6 @@
-# 🎬 Watch Party
+<p align="center"><img src="docs/logo.png" width="96" alt="Synpeer"></p>
+<h1 align="center">Synpeer</h1>
+<p align="center"><b>Watch together. Anywhere.</b></p>
 
 İki nəfərin birlikdə film izləməsi üçün tətbiq: film paylaşımı, çat, səsli və görüntülü zəng. Server qurmağa ehtiyac yoxdur.
 
@@ -6,10 +8,14 @@
 
 ## 📥 Yükləmə (Windows)
 
-1. **[Releases](../../releases/latest)** səhifəsindən **`WatchParty-Setup-x.y.z.exe`** faylını yüklə.
+1. **[Releases](../../releases/latest)** səhifəsindən **`Synpeer-Setup-x.y.z.exe`** faylını yüklə.
    Orada olan digər iki fayl (`latest.yml`, `.blockmap`) tətbiqin avtomatik yeniləməsi üçündür, onlara toxunma.
 2. Faylı aç. **"Windows protected your PC"** çıxsa → **More info → Run anyway**.
 3. Bir dəfə quraşdırmaq kifayətdir, yeni versiyalar özü gəlir.
+
+> **Watch Party-dən keçənlər (v1.x):** Synpeer ayrıca tətbiq kimi quraşdırılır. Adın, mövzun, son otaqlar,
+> əlfəcinlər və YouTube girişi ilk açılışda özü köçürülür. Sonra köhnə **Watch Party**-ni
+> *Parametrlər → Tətbiqlər*-dən silə bilərsən.
 
 ## ▶️ İstifadə
 
@@ -22,7 +28,7 @@
 ## ✨ Əsas imkanlar
 
 - 🎬 **Kino brauzeri**: film tətbiqin içində açılır, arxa fonda dayanmır, keyfiyyət 1080p-yə qədər. Reklam bloklayıcısı da var (🛡️).
-- 🔄 **Video ilişəndə**: YouTube "Something went wrong" desə, səhifə özü yenilənir və film eyni saniyədən davam edir. Ünvan panelindəki 🔄 düyməsi də eyni işi görür.
+- 🔄 **Video ilişəndə**: YouTube "Something went wrong" desə, səhifə 1–2 saniyəyə özü yenilənir və film eyni saniyədən davam edir. Ünvan panelindəki 🔄 düyməsi də eyni işi görür. YouTube 4K seçsə, 1080p-yə endirilir (daha az RAM, daha az xəta).
 - 📹 **Kameralar** yuxarıda görünür. Kameraya klik etsən, film ilə yerini dəyişir.
 - 💬 **Çat**: mesajlar film üstündə görünür. Orada "yazır…", ✓✓, emoji, reaksiyalar, 🎉 konfeti, 💕 ürək yağışı var.
 - 🎨 **Mövzular və avatar** üçün 🎚️ düyməsini bas.
