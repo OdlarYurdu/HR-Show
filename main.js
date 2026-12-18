@@ -36,7 +36,8 @@ function fitFilm() {
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
-app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+// SpareRendererForSitePerProcess: Chromium hər zaman bir ehtiyat (boş) renderer prosesi saxlayır — ~40 MB boşuna
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,SpareRendererForSitePerProcess');
 
 let win = null;
 let film = null; // Kino brauzeri pəncərəsi (gizli işləyir, görüntüsü səhnəyə tutulur)
@@ -284,7 +285,7 @@ function cleanMedia(r) {
   if (!r || typeof r !== 'object') return null;
   const t = num(r.t), d = num(r.d);
   if (t === null) return r.err === true ? { t: null, d: null, paused: true, ended: false, err: true } : null;
-  return { t: Math.max(0, t), d: d !== null && d > 0 && d < 1e7 ? d : null, paused: !!r.paused, ended: !!r.ended, err: r.err === true, stalled: num(r.rs) !== null && r.rs < 3, ad: r.ad === true, area: num(r.area) || 0 };
+  return { t: Math.max(0, t), d: d !== null && d > 0 && d < 1e7 ? d : null, paused: !!r.paused, ended: !!r.ended, err: r.err === true, stalled: num(r.rs) !== null && r.rs < 3, ad: r.ad === true };
 }
 // İstifadəçi jesti yalnız oynatma üçün lazımdır; hər saniyəlik yoxlama ("get") jest kimi göndərilmir
 const GESTURE = new Set(['toggle', 'play']);
@@ -326,15 +327,15 @@ function publicMedia(st) {
 // eyni şeyi avtomatik edirik: xəta ekranı və ya uzun ilişmə görüləndə səhifə yenilənir və video
 // eyni saniyədən (eyni oynat/dayandır vəziyyətində) davam edir. Sonsuz dövr olmasın deyə limitlidir.
 // ---------------------------------------------------------------------------
-const HEAL_ERR_MS = 2500; // xəta ekranı bu qədər qalsa
+const HEAL_ERR_MS = 1200; // xəta ekranı bu qədər qalsa (bir yoxlama səhvi yox, həqiqətən ilişib)
 const HEAL_STALL_MS = 30000; // oynayır, amma vaxt irəliləmir və bufer boşdur
 const HEAL_MAX = 3; // 10 dəqiqədə ən çox
-const heal = { url: '', t: 0, area: 0, playing: false, lastT: -1, movedAt: 0, errAt: 0, tries: [], resume: null, gaveUp: false };
+const heal = { url: '', t: 0, d: 0, playing: false, lastT: -1, movedAt: 0, errAt: 0, tries: [], resume: null, gaveUp: false };
 function healNotify(info) {
   diag.log('K', 'bərpa:', info);
   if (win && !win.isDestroyed()) win.webContents.send('film-heal', info);
 }
-function healReset() { Object.assign(heal, { url: '', t: 0, area: 0, playing: false, lastT: -1, movedAt: Date.now(), errAt: 0, resume: null }); }
+function healReset() { Object.assign(heal, { url: '', t: 0, d: 0, playing: false, lastT: -1, movedAt: Date.now(), errAt: 0, resume: null }); }
 function healRecover(reason) {
   if (!filmAlive()) return;
   const wc = film.webContents;
@@ -347,7 +348,7 @@ function healRecover(reason) {
   heal.gaveUp = false;
   heal.tries.push(now);
   const t = heal.url === wc.getURL() ? heal.t : 0;
-  heal.resume = { t, play: heal.playing, area: heal.area, until: now + 45000 };
+  heal.resume = { t, play: heal.playing, d: heal.d, at: now, until: now + 45000 };
   heal.errAt = 0;
   heal.movedAt = now;
   mediaFrame = null;
@@ -361,7 +362,7 @@ function smartReload() {
   const wc = film.webContents;
   const now = Date.now();
   if (heal.url && heal.url === wc.getURL() && heal.t > 1) {
-    heal.resume = { t: heal.t, play: heal.playing, area: heal.area, until: now + 45000, manual: true };
+    heal.resume = { t: heal.t, play: heal.playing, d: heal.d, at: now, until: now + 45000, manual: true };
     heal.errAt = 0;
     heal.movedAt = now;
     healNotify({ phase: 'reload', reason: 'manual', t: heal.t });
@@ -369,14 +370,41 @@ function smartReload() {
   mediaFrame = null;
   wc.reload();
 }
+// YouTube: pleyer 1080p-dən yuxarı (1440p/4K) seçibsə, 1080p-yə endirilir — partnyora onsuz da ən çox 1080p
+// gedir, 4K isə RAM/GPU yeyir və "Something went wrong" xətalarına səbəb ola bilir. Yalnız aşağı salır.
+let ytLastCheck = 0;
+let ytLastQ = '';
+const YT_SCRIPT = `(() => {
+  const p = document.getElementById('movie_player');
+  if (!p || typeof p.getPlaybackQuality !== 'function') return null;
+  const q = p.getPlaybackQuality();
+  const lv = typeof p.getAvailableQualityLevels === 'function' ? p.getAvailableQualityLevels() : [];
+  if (['highres', 'hd2880', 'hd2160', 'hd1440'].includes(q) && typeof p.setPlaybackQualityRange === 'function') {
+    const want = ['hd1080', 'hd720'].find((x) => lv.includes(x));
+    if (want) { p.setPlaybackQualityRange(want, want); return q + '>' + want; }
+  }
+  return q;
+})()`;
+async function ytQualityCap() {
+  const now = Date.now();
+  if (now - ytLastCheck < 5000 || !filmAlive()) return;
+  ytLastCheck = now;
+  let host = '';
+  try { host = new URL(film.webContents.getURL()).hostname; } catch { return; }
+  if (!/(^|\.)youtube\.com$/.test(host)) return;
+  const r = await film.webContents.mainFrame.executeJavaScript(YT_SCRIPT).catch(() => null);
+  if (typeof r === 'string' && r.length < 40 && r !== ytLastQ) { ytLastQ = r; diag.log('K', 'youtube keyfiyyət:', r); }
+}
+
 async function healTick(st) {
   const now = Date.now();
   if (heal.resume) {
     // Yeniləmədən sonra: video hazır olan kimi əvvəlki saniyəyə qayıt
     if (now > heal.resume.until) { heal.resume = null; return; }
     if (!st.ok || st.err || st.ad || st.t === null || !(st.d > 0)) return;
-    // Yeniləmədən dərhal sonra əvvəlcə kiçik (reklam/önizləmə) video hazır ola bilər — əsas pleyeri gözlə
-    if (heal.resume.area > 0 && st.area < heal.resume.area * 0.5 && now < heal.resume.until - 30000) return;
+    // Yeniləmədən dərhal sonra əvvəlcə başqa video (reklam/önizləmə) hazır ola bilər — eyni uzunluqda olanı gözlə.
+    // (Ölçüyə görə gözləmək olmaz: tam ekrandan çıxanda pleyer kiçilir və bərpa 10+ san gecikirdi.)
+    if (heal.resume.d > 0 && Math.abs(st.d - heal.resume.d) > 3 && now - heal.resume.at < 8000) return;
     const { t, play, manual } = heal.resume;
     heal.resume = null;
     if (t > 1 && Math.abs(st.t - t) > 1.5) await filmMedia('seekTo', t);
@@ -396,7 +424,8 @@ async function healTick(st) {
   if (st.paused || st.ended || Math.abs(st.t - heal.lastT) > 0.05) heal.movedAt = now;
   heal.lastT = st.t;
   if (st.ad) return; // reklam gedirsə vaxtı yadda saxlamırıq
-  if (!st.ended && st.t > 0.5) Object.assign(heal, { url: film.webContents.getURL(), t: st.t, area: st.area || 0, playing: !st.paused });
+  if (!st.ended && st.t > 0.5) Object.assign(heal, { url: film.webContents.getURL(), t: st.t, d: st.d || 0, playing: !st.paused });
+  ytQualityCap();
   if (!st.paused && !st.ended && st.stalled && now - heal.movedAt > HEAL_STALL_MS) healRecover('stall');
 }
 

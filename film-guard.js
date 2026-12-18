@@ -28,6 +28,20 @@ try {
       for (const type of ['visibilitychange', 'webkitvisibilitychange', 'blur', 'freeze']) {
         window.addEventListener(type, stop, true);
       }
+
+      // Yüksək DPI ekranda (məs. 250%) Kino pəncərəsi fiziki olaraq ~3800 px enindədir və saytlar (YouTube)
+      // 4K video seçir — halbuki partnyora ən çox 1080p gedir. 4K dekodlama RAM/GPU yeyir və pleyer
+      // xətalarına səbəb ola bilir. Səhifəyə piksel sıxlığı yalnız ~1920 px enə çatacaq qədər göstərilir.
+      try {
+        const desc = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio') || Object.getOwnPropertyDescriptor(Window.prototype, 'devicePixelRatio');
+        const real = desc && desc.get ? () => desc.get.call(window) : null;
+        if (real) {
+          Object.defineProperty(window, 'devicePixelRatio', {
+            configurable: true, enumerable: true,
+            get: () => { const r = real(); const cap = Math.max(1, 1920 / Math.max(320, window.innerWidth || 1920)); return r > cap ? cap : r; },
+          });
+        }
+      } catch {}
     },
   });
 } catch {
