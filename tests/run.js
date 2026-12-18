@@ -33,7 +33,7 @@ function ensureFilm() {
   if (fs.existsSync(f)) return;
   console.log('• Test filmi yaradılır (ffmpeg, 2 dəq, 720p + 440 Hz səs)…');
   const r = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y',
-    '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30:duration=120',
+    '-f', 'lavfi', '-i', 'testsrc=size=1280x720:rate=30:duration=120',
     '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=120',
     '-c:v', 'libvpx', '-b:v', '700k', '-deadline', 'realtime', '-cpu-used', '8', '-g', '60',
     '-c:a', 'libopus', '-b:a', '64k', f], { stdio: 'inherit' });

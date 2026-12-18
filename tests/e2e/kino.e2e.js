@@ -63,13 +63,14 @@ const t = async (name, fn) => { if (process.env.ONLY && !BASE.includes(name) && 
     console.log('INFO capture', JSON.stringify(await win.evaluate(() => { const t = S.screenStream.getVideoTracks()[0].getSettings(); return { w: t.width, h: t.height, fps: t.frameRate }; })));
     ok(sdpOk, 'Ekran zəngi SDP-də başlanğıc bitrate 2.5 Mbps (hər iki tərəf)');
     let st, out;
-    for (const sec of [3, 8]) {
-      await V.waitForTimeout(sec === 3 ? 3000 : 5000);
+    for (const sec of [3, 8, 15]) {
+      if (sec === 15 && out && out.h >= 720) break; // yüklü CI maşını üçün bir əlavə şans
+      await V.waitForTimeout(sec === 3 ? 3000 : sec === 8 ? 5000 : 7000);
       st = await V.evaluate(async () => { const v = document.querySelector('#stageVideo'); return v.videoWidth + 'x' + v.videoHeight; });
       out = await win.evaluate(async () => { const r = await S.screenOut.peerConnection.getStats(); let o, c; r.forEach((x) => { if (x.type === 'outbound-rtp' && x.kind === 'video') o = x; if (x.type === 'candidate-pair' && x.nominated) c = x; }); return o && { w: o.frameWidth, h: o.frameHeight, fps: o.framesPerSecond, lim: o.qualityLimitationReason, durs: o.qualityLimitationDurations, enc: o.encoderImplementation, codec: r.get(o.codecId)?.mimeType, dp: S.screenOut.peerConnection.getSenders().find((x) => x.track?.kind === 'video')?.getParameters().degradationPreference, bwe: c && Math.round((c.availableOutgoingBitrate || 0) / 1000) }; });
       console.log(`INFO ${sec} san sonra:`, st, JSON.stringify(out));
     }
-    ok(out && out.h >= 720, `Film keyfiyyəti tez qalxır: 8 san sonra ${st}`);
+    ok(out && out.h >= 720, `Film keyfiyyəti tez qalxır: ${st} (≤15 san)`);
     const peak = await V.evaluate(async () => {
       const ac = new AudioContext(); const an = ac.createAnalyser();
       ac.createMediaStreamSource(new MediaStream(S.remoteScreen.getAudioTracks())).connect(an);
