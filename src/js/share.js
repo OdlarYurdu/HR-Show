@@ -1,4 +1,4 @@
-// Watch Party — Ekran paylaşımı: başlat/dayandır, desktop ekran seçicisi
+// Synpeer — Ekran paylaşımı: başlat/dayandır, desktop ekran seçicisi
 'use strict';
 
 // =====================================================================

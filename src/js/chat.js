@@ -1,4 +1,4 @@
-// Watch Party — Çat: mesajlar, yazır…, oxundu, emoji, tez çat, bildirişlər
+// Synpeer — Çat: mesajlar, yazır…, oxundu, emoji, tez çat, bildirişlər
 'use strict';
 
 // =====================================================================

@@ -1,4 +1,4 @@
-// Watch Party — renderer (Electron və brauzerdə eyni kod işləyir)
+// Synpeer — renderer (Electron və brauzerdə eyni kod işləyir)
 //
 // Renderer bir neçə fayla bölünüb (src/js/*.js). Hamısı index.html-də adi <script> kimi
 // ARDICILLIQLA yüklənir və ümumi qlobal sahəni paylaşır (S, el, M və funksiyalar).

@@ -1,4 +1,4 @@
-// Watch Party — Lokal media: kamera/mikrofon axınları, süni (səssiz/qara) track-lər
+// Synpeer — Lokal media: kamera/mikrofon axınları, süni (səssiz/qara) track-lər
 'use strict';
 
 // =====================================================================

@@ -1,4 +1,4 @@
-// Watch Party — Kino brauzeri: ünvan paneli, naviqasiya, reklam bloklayıcı, siçan/klaviatura ötürülməsi
+// Synpeer — Kino brauzeri: ünvan paneli, naviqasiya, reklam bloklayıcı, siçan/klaviatura ötürülməsi
 'use strict';
 
 // ---------- Kino brauzeri ----------

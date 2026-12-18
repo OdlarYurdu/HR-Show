@@ -9,7 +9,8 @@ const acorn = require('acorn');
 const ROOT = path.resolve(__dirname, '../..');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const pkg = JSON.parse(read('package.json'));
-const MAIN_FILES = ['main.js', 'preload.js', 'film-guard.js', 'adblock.js', 'updater.js', 'diag.js'];
+const MAIN_FILES = ['main.js', 'preload.js', 'film-guard.js', ...fs.readdirSync(path.join(ROOT, 'main')).filter((f) => f.endsWith('.js')).map((f) => 'main/' + f)];
+const mainSrc = () => MAIN_FILES.filter((f) => f === 'main.js' || f.startsWith('main/')).map(read).join('\n');
 
 test('bütün JS faylları parse olunur', () => {
   const list = [...MAIN_FILES, 'src/signal.js', ...fs.readdirSync(path.join(ROOT, 'src/js')).map((f) => 'src/js/' + f)];
@@ -20,14 +21,14 @@ test('bütün JS faylları parse olunur', () => {
 
 test('preload-un istifadə etdiyi hər IPC kanalı main-də var (və əksinə)', () => {
   const pre = read('preload.js');
-  const main = read('main.js');
+  const main = mainSrc();
   const all = (re, s) => new Set([...s.matchAll(re)].map((m) => m[1]));
   const invoked = all(/ipcRenderer\.invoke\('([\w-]+)'/g, pre);
   const sent = all(/ipcRenderer\.send\('([\w-]+)'/g, pre);
   const listened = all(/ipcRenderer\.on\('([\w-]+)'/g, pre);
   const handled = all(/ipcMain\.handle\('([\w-]+)'/g, main);
   const onMain = all(/ipcMain\.on\('([\w-]+)'/g, main);
-  const pushed = all(/webContents\.send\('([\w-]+)'/g, main);
+  const pushed = all(/(?:webContents\.send|toWin)\('([\w-]+)'/g, main);
   for (const c of invoked) assert.ok(handled.has(c), `ipcMain.handle('${c}') yoxdur`);
   for (const c of sent) assert.ok(onMain.has(c), `ipcMain.on('${c}') yoxdur`);
   for (const c of handled) assert.ok(invoked.has(c), `'${c}' main-də var, preload-da istifadə olunmur`);
@@ -36,10 +37,16 @@ test('preload-un istifadə etdiyi hər IPC kanalı main-də var (və əksinə)',
 
 test('main prosesin bütün lokal faylları paketə düşür (build.files)', () => {
   const files = new Set(pkg.build.files);
+  const packed = (f) => files.has(f) || [...files].some((g) => g.endsWith('/**/*') && f.startsWith(g.slice(0, -4)));
   for (const f of MAIN_FILES) {
-    assert.ok(files.has(f), `${f} build.files-da yoxdur`);
-    for (const m of read(f).matchAll(/require\('\.\/([\w-]+)'\)/g)) assert.ok(files.has(m[1] + '.js'), `${f} → ./${m[1]} build.files-da yoxdur`);
+    assert.ok(packed(f), `${f} build.files-da yoxdur`);
+    for (const m of read(f).matchAll(/require\('(\.{1,2}\/[\w/.-]+)'\)/g)) {
+      const dep = path.posix.normalize(path.posix.join(path.posix.dirname(f), m[1])) + (m[1].endsWith('.js') ? '' : '.js');
+      assert.ok(fs.existsSync(path.join(ROOT, dep)), `${f} → ${m[1]} tapılmadı`);
+      assert.ok(packed(dep), `${f} → ${dep} build.files-da yoxdur`);
+    }
   }
+  assert.strictEqual(pkg.main, 'main.js');
   assert.ok(files.has('src/**/*'), 'src/**/* build.files-da olmalıdır');
 });
 

@@ -1,4 +1,4 @@
-// Watch Party — Mikrofon/kamera düymələri və danışma göstəricisi
+// Synpeer — Mikrofon/kamera düymələri və danışma göstəricisi
 'use strict';
 
 // =====================================================================

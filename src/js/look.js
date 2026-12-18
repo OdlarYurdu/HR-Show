@@ -1,4 +1,4 @@
-// Watch Party — Görünüş: mövzu, avatar, son otaqlar, Kino əlfəcinləri/tarixçə, səs bildirişləri, ambient işıq
+// Synpeer — Görünüş: mövzu, avatar, son otaqlar, Kino əlfəcinləri/tarixçə, səs bildirişləri, ambient işıq
 'use strict';
 
 // =====================================================================

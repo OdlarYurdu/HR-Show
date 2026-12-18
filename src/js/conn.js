@@ -1,4 +1,4 @@
-// Watch Party — Data bağlantısı: hello/welcome, təsdiq (admission), mesaj protokolu, heartbeat
+// Synpeer — Data bağlantısı: hello/welcome, təsdiq (admission), mesaj protokolu, heartbeat
 'use strict';
 
 // =====================================================================

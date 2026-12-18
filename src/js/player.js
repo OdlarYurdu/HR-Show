@@ -1,4 +1,4 @@
-// Watch Party — Birgə pleyer paneli (Kino): oynat/dayandır, irəli/geri, zaman xətti, 3-2-1 geri sayım
+// Synpeer — Birgə pleyer paneli (Kino): oynat/dayandır, irəli/geri, zaman xətti, 3-2-1 geri sayım
 'use strict';
 
 // =====================================================================

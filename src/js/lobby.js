@@ -1,4 +1,4 @@
-// Watch Party — Lobby: otaq kodu, kamera önizləməsi, mikrofon səviyyəsi, otağa giriş
+// Synpeer — Lobby: otaq kodu, kamera önizləməsi, mikrofon səviyyəsi, otağa giriş
 'use strict';
 
 // =====================================================================

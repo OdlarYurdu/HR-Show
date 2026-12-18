@@ -300,14 +300,14 @@ const t = async (name, fn) => { if (process.env.ONLY && !BASE.includes(name) && 
     await win.waitForFunction(() => document.querySelector('#messages').textContent.includes('gizli-mesaj-123'), null, { timeout: 5000 });
     await win.mouse.move(600, 300); await win.mouse.move(611, 311);
     await win.click('#settingsBtn');
-    ok(/^Watch Party v\d+\.\d+\.\d+$/.test(await win.textContent('#appVersion')), `Versiya: "${await win.textContent('#appVersion')}"`);
+    ok(/^Synpeer v\d+\.\d+\.\d+$/.test(await win.textContent('#appVersion')), `Versiya: "${await win.textContent('#appVersion')}"`);
     ok(await win.evaluate(() => el.updateCheckBtn.classList.contains('hidden')), 'Paketlənməmiş tətbiqdə "Yeniləməni yoxla" gizlidir');
     await win.click('#diagBtn');
     await win.waitForFunction(() => el.diagBtnText.textContent.includes('Kopyalandı'), null, { timeout: 5000 });
     const rep = await app.evaluate(({ clipboard }) => clipboard.readText());
     require('fs').writeFileSync(`${SP}/diag-sample.txt`, rep);
     ok(/Versiya \d.*Electron \d.*Chrome \d/.test(rep) && /Kino: kino\.example\.com:8766/.test(rep), 'Hesabatda versiya, Electron/Chrome və Kino saytı var');
-    ok(/ M .*Watch Party/.test(rep) && / R status:/.test(rep) && / K /.test(rep), 'Jurnalda tətbiq (M), pəncərə (R) və Kino (K) sətirləri var');
+    ok(/ M .*Synpeer/.test(rep) && / R status:/.test(rep) && / K /.test(rep), 'Jurnalda tətbiq (M), pəncərə (R) və Kino (K) sətirləri var');
     ok(!rep.includes(ROOM) && !rep.includes('/player/') && !rep.includes('gizli-mesaj'), 'Otaq kodu, tam URL və çat mətni hesabatda yoxdur');
     console.log('INFO diag', rep.split('\n').length, 'sətir');
     await win.click('#settingsBtn');

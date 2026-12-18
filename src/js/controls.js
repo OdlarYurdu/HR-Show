@@ -1,4 +1,4 @@
-// Watch Party — Avtomatik gizlənən idarəetmə və klaviatura qısayolları
+// Synpeer — Avtomatik gizlənən idarəetmə və klaviatura qısayolları
 'use strict';
 
 // =====================================================================

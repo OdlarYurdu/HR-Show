@@ -1,0 +1,255 @@
+// Synpeer — Kino brauzeri: ayrıca (gizli) pəncərə, sessiya, ölçü, gizlətmə və klik/klaviatura ötürülməsi
+'use strict';
+const { app, BrowserWindow, session, screen } = require('electron');
+const adblock = require('./adblock');
+const diag = require('./diag');
+const media = require('./media');
+const { FILM_GUARD, ICON } = require('./paths');
+const { S, filmAlive, winAlive, toWin } = require('./state');
+
+const FILM_PARTITION = 'persist:film'; // ayrıca sessiya (cookie-lər tətbiqdən ayrı saxlanılır)
+// Kino pəncərəsinin səhifə ölçüsü (DIP). Həmişə 16:9 və ekrana sığan olmalıdır: yüksək miqyasda
+// (məs. 3840×2400 @250% = 1536×960 DIP) Windows 1600 enli pəncərəni sıxır, 16:9 pozulur və
+// saytın "tam ekran"ında kliklər sürüşürdü.
+const FILM_TARGET = { 900: { width: 1600, height: 900 }, 1080: { width: 1920, height: 1080 } };
+let filmQ = 900;
+function filmFitSize() {
+  const t = FILM_TARGET[filmQ];
+  let wa = { width: t.width, height: t.height + 80 };
+  try { wa = (winAlive() ? screen.getDisplayMatching(S.win.getBounds()) : screen.getPrimaryDisplay()).workArea; } catch {}
+  const maxW = Math.min(t.width, wa.width - 16, Math.floor(((wa.height - 48) * 16) / 9));
+  const width = Math.max(640, Math.floor(maxW / 16) * 16);
+  return { width, height: (width / 16) * 9 };
+}
+function fitFilm() {
+  if (!filmAlive()) return;
+  const { width, height } = filmFitSize();
+  const [cw, ch] = S.film.getContentSize();
+  if (cw !== width || ch !== height) S.film.setContentSize(width, height);
+}
+
+function setupFilmSession() {
+  const fs = session.fromPartition(FILM_PARTITION);
+  // "Electron" yazısı olan user-agent bəzi saytlarda bloklanır — adi Chrome kimi görünürük
+  fs.setUserAgent(app.userAgentFallback.replace(/ (?:Electron|Synpeer)\/\S+/gi, ''));
+  // Saytlara kamera/mikrofon/bildiriş/yer və s. verilmir — yalnız tam ekran
+  fs.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'fullscreen'));
+  fs.setPermissionCheckHandler((_wc, permission) => permission === 'fullscreen');
+  fs.setDisplayMediaRequestHandler((_req, cb) => cb({}));
+  fs.on('will-download', (ev) => ev.preventDefault()); // fayl yükləmələri bloklanır
+  // Reklam bloklayıcı (uBlock Origin filtrləri) — siyahılar arxa fonda yüklənir
+  let pending = null;
+  const changed = () => { if (!pending) pending = setTimeout(() => { pending = null; sendFilmState(); }, 300); };
+  adblock.init(fs, changed).catch((e) => console.warn('adblock:', e));
+  // Ekran miqyası/monitor dəyişəndə Kino yenə 16:9 və ekrana sığan qalsın
+  screen.on('display-metrics-changed', () => { if (filmAlive() && (filmParked || !S.film.isVisible())) fitFilm(); });
+}
+
+function filmState() {
+  if (!filmAlive()) return { open: false, adblock: adblock.state() };
+  const wc = S.film.webContents;
+  return {
+    open: true,
+    url: wc.getURL(),
+    title: wc.getTitle(),
+    back: wc.navigationHistory.canGoBack(),
+    forward: wc.navigationHistory.canGoForward(),
+    loading: wc.isLoading(),
+    visible: S.film.isVisible() && !filmParked,
+    adblock: adblock.state(),
+  };
+}
+function sendFilmState() {
+  toWin('film-state', filmState());
+}
+
+// "Ayrıca pəncərə" bir dəfə göstəriləndən sonra hide() edilsə, başqa sayta keçəndə Chromium yeni
+// səhifəni çəkmir (paylaşım donur). Ona görə gizlətmək = ekranın kənarına çıxarmaq (görünən qalır).
+let filmParked = false;
+let filmBounds = null;
+function parkFilm() {
+  if (!filmAlive() || !S.film.isVisible() || filmParked) return;
+  filmBounds = S.film.getBounds();
+  S.film.setFocusable(false);
+  S.film.setSkipTaskbar(true);
+  S.film.setPosition(-32000, -32000);
+  filmParked = true;
+  fitFilm();
+  refreshViewport();
+  sendFilmState();
+}
+function showFilm() {
+  if (!filmAlive()) return;
+  const film = S.film;
+  if (filmParked) {
+    film.setFocusable(true);
+    film.setSkipTaskbar(false);
+    if (filmBounds) film.setBounds(filmBounds);
+    filmParked = false;
+  } else if (!film.isVisible() && winAlive()) {
+    // ilk dəfə: əsas pəncərənin ortasında
+    const b = S.win.getBounds(), f = film.getBounds();
+    film.setPosition(Math.round(b.x + (b.width - f.width) / 2), Math.round(b.y + (b.height - f.height) / 2));
+  }
+  film.show();
+  film.focus();
+  sendFilmState();
+}
+
+let vpTimer = null;
+function ensureFilm() {
+  if (filmAlive()) return S.film;
+  filmParked = false;
+  filmBounds = null;
+  const film = new BrowserWindow({
+    ...filmFitSize(),
+    useContentSize: true,
+    show: false, // gizli işləyir: səhnədə görünür, kliklər oradan ötürülür
+    title: 'Synpeer — Kino',
+    backgroundColor: '#000000',
+    autoHideMenuBar: true,
+    icon: ICON,
+    webPreferences: {
+      partition: FILM_PARTITION,
+      preload: FILM_GUARD,
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      nodeIntegrationInSubFrames: true, // guard iframe-lərdə də işləsin (film pleyerləri çox vaxt iframe-dədir)
+      webSecurity: true,
+      backgroundThrottling: false, // pəncərə gizli/arxada olsa da dayanmır
+      autoplayPolicy: 'no-user-gesture-required',
+      disableHtmlFullscreenWindowResize: true, // pleyerin "tam ekran"ı pəncərəni böyütmür, videonu çərçivəyə doldurur
+      paintWhenInitiallyHidden: true,
+      spellcheck: false,
+      devTools: !app.isPackaged,
+    },
+  });
+  S.film = film;
+  film.setMenuBarVisibility(false);
+  const wc = film.webContents;
+  // Səhifə yüklənərkən icra olunan skriptlər (reklam bloklayıcı, ölçü yoxlaması) 'did-stop-loading'-i gözləyir —
+  // ağır saytda (YouTube) 10-dan çox ola bilər, bu sızma deyil
+  wc.setMaxListeners(50);
+  for (const ev of ['did-navigate', 'did-navigate-in-page', 'page-title-updated', 'did-start-loading', 'did-stop-loading']) {
+    wc.on(ev, sendFilmState);
+  }
+  // Yeni səhifə — bloklanan sayğac sıfırdan. 'did-navigate' yox: o, main-ə gec çatır və səhifənin
+  // ilk (artıq bloklanmış) sorğularından SONRA sayğacı sıfırlayırdı (sürətli maşında 🛡️ 0 göstərirdi).
+  wc.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) adblock.resetCount(); });
+  // İstifadəçi ayrıca pəncərəni kiçiltsə — kiçiltmə yerinə kənara çıxar (paylaşım donmasın)
+  film.on('minimize', () => { if (!filmAlive()) return; film.restore(); parkFilm(); });
+  film.on('show', sendFilmState);
+  film.on('hide', sendFilmState);
+  // Pəncərəni bağlamaq = Kino-nu bağlamaq (paylaşım da dayanır)
+  film.on('closed', () => {
+    S.film = null;
+    clearInterval(vpTimer);
+    vpTimer = null;
+    media.stopMediaPoll();
+    sendFilmState();
+  });
+  wc.on('did-navigate', media.resetFrame);
+  // Saytın "tam ekran"ı səhifənin ölçüsünü dəyişə bilər — kliklər üçün real ölçünü yenilə
+  for (const ev of ['did-finish-load', 'enter-html-full-screen', 'leave-html-full-screen']) {
+    wc.on(ev, () => { refreshViewport(); setTimeout(refreshViewport, 300); setTimeout(refreshViewport, 1000); });
+  }
+  film.on('resize', refreshViewport);
+  // Diaqnostika: yalnız domen yazılır
+  wc.on('did-navigate', (_e, url) => diag.log('K', 'səhifə:', diag.hostOf(url)));
+  wc.on('did-fail-load', (_e, code, desc, url, isMain) => { if (isMain && code !== -3) diag.log('K', 'yüklənmədi:', code, desc, diag.hostOf(url)); });
+  wc.on('render-process-gone', (_e, d) => diag.log('K', 'səhifə prosesi düşdü:', d?.reason, d?.exitCode));
+  wc.on('unresponsive', () => diag.log('K', 'səhifə cavab vermir'));
+  wc.on('responsive', () => diag.log('K', 'səhifə yenə cavab verir'));
+  wc.on('enter-html-full-screen', () => diag.log('K', 'tam ekran', film.getContentSize()));
+  wc.on('leave-html-full-screen', () => diag.log('K', 'tam ekrandan çıxdı'));
+  filmVP = null;
+  vpTimer = setInterval(refreshViewport, 5000);
+  media.startMediaPoll();
+  return film;
+}
+
+// Səhifənin real ölçüsü (DIP). Pəncərə ölçüsü ilə həmişə eyni deyil: tutulan tab "tam ekran"a keçəndə
+// Chromium səhifəni tutma nisbətinə görə yenidən ölçür. Təcrid olunmuş dünyada oxunur (sayt saxtalaşdıra bilmir).
+let filmVP = null;
+async function refreshViewport() {
+  if (!filmAlive()) return;
+  try {
+    const wc = S.film.webContents;
+    const r = await wc.executeJavaScriptInIsolatedWorld(1013, [{ code: '[innerWidth, innerHeight]' }]);
+    const z = wc.getZoomFactor() || 1;
+    const w = Number(r?.[0]) * z, h = Number(r?.[1]) * z;
+    filmVP = w >= 100 && h >= 100 && w <= 10000 && h <= 10000 ? { w, h } : null;
+  } catch { filmVP = null; }
+}
+
+// Səhnədəki kliklər/yazılar gizli Kino pəncərəsinə ötürülür. Hər sahə yoxlanılır: yalnız məlum
+// hadisə növləri, 0..1 aralığında koordinatlar, məhdud düymə/modifikator/klaviş adları.
+const KEY_RE = /^[\x20-\x7e\u00a0-\uffff]{1,24}$/;
+const MODS = new Set(['shift', 'control', 'ctrl', 'alt', 'meta', 'cmd', 'command', 'leftbuttondown', 'rightbuttondown', 'middlebuttondown']);
+function toInputEvent(ev, w, h) {
+  if (!ev || typeof ev !== 'object') return null;
+  const mods = Array.isArray(ev.modifiers) ? ev.modifiers.filter((m) => MODS.has(m)).slice(0, 6) : [];
+  const pos = () => {
+    const x = Number(ev.x), y = Number(ev.y);
+    if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return null;
+    return { x: Math.round(x * w), y: Math.round(y * h) };
+  };
+  switch (ev.type) {
+    case 'mouseDown': case 'mouseUp': case 'mouseMove': case 'mouseEnter': case 'mouseLeave': {
+      const p = pos();
+      if (!p) return null;
+      const button = ['left', 'right', 'middle'].includes(ev.button) ? ev.button : 'left';
+      const clickCount = Math.min(3, Math.max(1, Number(ev.clickCount) || 1));
+      return { type: ev.type, ...p, button, clickCount, modifiers: mods };
+    }
+    case 'mouseWheel': {
+      const p = pos();
+      if (!p) return null;
+      const clamp = (v) => Math.max(-2000, Math.min(2000, Number(v) || 0));
+      return { type: 'mouseWheel', ...p, deltaX: clamp(ev.deltaX), deltaY: clamp(ev.deltaY), canScroll: true, modifiers: mods };
+    }
+    case 'keyDown': case 'keyUp': case 'char':
+      if (typeof ev.keyCode !== 'string' || !KEY_RE.test(ev.keyCode)) return null;
+      return { type: ev.type, keyCode: ev.keyCode, modifiers: mods };
+    default:
+      return null;
+  }
+}
+function forwardInput(ev) {
+  if (!filmAlive()) return;
+  const [w, h] = filmVP ? [filmVP.w, filmVP.h] : S.film.getContentSize();
+  const out = toInputEvent(ev, w, h);
+  if (out) S.film.webContents.sendInputEvent(out);
+}
+
+// ---- Pəncərədən gələn əmrlər (IPC yoxlamasından sonra) ----
+async function open(url, hd) {
+  if (typeof hd === 'boolean') { filmQ = hd ? 1080 : 900; if (!filmAlive() || !S.film.isVisible() || filmParked) fitFilm(); }
+  await adblock.whenReady(5000); // ilk açılışda filtrlər hələ yüklənirsə, qısa gözlə
+  ensureFilm().webContents.loadURL(url).catch(() => {}); // yükləmə xətası (məs. offline) — state ilə görünür
+  sendFilmState();
+}
+function nav(action) {
+  if (!filmAlive()) return false;
+  const wc = S.film.webContents;
+  if (action === 'back' && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
+  else if (action === 'forward' && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
+  else if (action === 'reload') media.smartReload();
+  else if (action === 'stop') wc.stop();
+  else if (action === 'show') showFilm();
+  else if (action === 'hide') parkFilm();
+  else if (action === 'close') S.film.destroy();
+  return true;
+}
+function setAdblock(on) {
+  adblock.setEnabled(on);
+  if (filmAlive()) S.film.webContents.reloadIgnoringCache(); // dəyişiklik dərhal görünsün (keşdəki reklam faylları da)
+  return adblock.state();
+}
+function diagInfo() {
+  if (!filmAlive()) return null;
+  return { size: S.film.getContentSize(), viewport: filmVP, q: filmQ, host: diag.hostOf(S.film.webContents.getURL()), parked: filmParked };
+}
+
+module.exports = { setupFilmSession, filmState, open, nav, setAdblock, forwardInput, toInputEvent, diagInfo };

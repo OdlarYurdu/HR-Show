@@ -1,4 +1,4 @@
-// Watch Party — Bağlantı keyfiyyəti: ping, bitrate, fps, paket itkisi
+// Synpeer — Bağlantı keyfiyyəti: ping, bitrate, fps, paket itkisi
 'use strict';
 
 // Bağlantı keyfiyyəti

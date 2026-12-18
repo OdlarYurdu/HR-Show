@@ -5,13 +5,23 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob: mediastream:; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com wss://relay.damus.io wss://nos.lol wss://relay.primal.net wss://nostr.mom wss://relay.snort.social wss://offchain.pub; object-src 'none'; base-uri 'none'; form-action 'none'" />
-  <title>Watch Party</title>
+  <title>Synpeer</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <!-- ============ İkonlar (Lucide, ISC) ============ -->
   <svg width="0" height="0" class="sprite" aria-hidden="true">
     <defs>
+      <linearGradient id="logo-g" x1="80" y1="140" x2="432" y2="372" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#ff4d5a"/><stop offset=".55" stop-color="#e0367a"/><stop offset="1" stop-color="#8b5cf6"/>
+      </linearGradient>
+      <clipPath id="logo-lens"><circle cx="300" cy="256" r="112"/></clipPath>
+      <symbol id="logo-mark" viewBox="74 74 364 364">
+        <g clip-path="url(#logo-lens)"><circle cx="212" cy="256" r="112" fill="url(#logo-g)"/></g>
+        <circle cx="212" cy="256" r="112" fill="none" stroke="url(#logo-g)" stroke-width="34"/>
+        <circle cx="300" cy="256" r="112" fill="none" stroke="url(#logo-g)" stroke-width="34"/>
+        <path d="M238 214 L238 298 L300 256 Z" fill="#fff" stroke="#fff" stroke-width="14" stroke-linejoin="round"/>
+      </symbol>
       <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></symbol>
       <symbol id="i-mic-off" viewBox="0 0 24 24"><path d="m2 2 20 20"/><path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><path d="M12 19v3"/></symbol>
       <symbol id="i-cam" viewBox="0 0 24 24"><path d="m22 8-6 4 6 4V8Z"/><rect width="14" height="12" x="2" y="6" rx="2"/></symbol>
@@ -61,12 +71,12 @@
     <div class="lobby-glow" aria-hidden="true"></div>
     <div class="lobby-inner">
       <div class="brand">
-        <svg class="i brand-ic"><use href="#i-film"/></svg>
-        <span>Watch Party</span>
+        <svg class="brand-logo" aria-hidden="true"><use href="#logo-mark"/></svg>
+        <span>Synpeer</span>
       </div>
       <div class="lobby-grid">
       <div class="lobby-hero">
-        <h1>Birlikdə izləyin.<br /><span>Hər yerdən.</span></h1>
+        <h1>Watch together.<br /><span>Anywhere.</span></h1>
         <p class="lead">Filmi aç, bir-birinizi görün və eşidin. Server yoxdur, qeydiyyat yoxdur — yalnız ikiniz.</p>
         <ul class="features">
           <li><span class="f-ic">🎬</span><div><b>Kino brauzeri</b><small>Film arxa fonda heç vaxt dayanmır</small></div></li>
@@ -215,7 +225,7 @@
       <!-- Üst panel -->
       <header class="topbar chrome">
         <div class="tb-left">
-          <svg class="i brand-ic sm"><use href="#i-film"/></svg>
+          <svg class="brand-logo sm" aria-label="Synpeer"><use href="#logo-mark"/></svg>
           <button id="roomChip" class="chip" type="button" title="Kodu kopyala">
             <span id="roomChipText"></span><svg class="i"><use href="#i-copy"/></svg>
           </button>
@@ -242,7 +252,7 @@
               <label class="switch"><input id="fxCheck" type="checkbox" checked /><i></i><span>Böyük reaksiyalar <small>konfeti, ürək yağışı</small></span></label>
               <div class="sp-title">Tətbiq</div>
               <div class="sp-app">
-                <span id="appVersion" class="sp-ver">Watch Party</span>
+                <span id="appVersion" class="sp-ver">Synpeer</span>
                 <button id="updateCheckBtn" class="btn ghost sm hidden" type="button">Yeniləməni yoxla</button>
               </div>
               <button id="diagBtn" class="btn ghost sm" type="button"><svg class="i"><use href="#i-copy"/></svg><span id="diagBtnText">Diaqnostikanı kopyala</span></button>
@@ -369,7 +379,7 @@
         <button class="tab" type="button" role="tab" data-kind="screen">Ekranlar</button>
       </div>
       <div id="filmPanel" class="film-panel hidden">
-        <p class="film-lead"><b>Tövsiyə olunur.</b> Film Watch Party-nin içində açılır: arxa fonda heç vaxt dayanmır,
+        <p class="film-lead"><b>Tövsiyə olunur.</b> Film Synpeer-in içində açılır: arxa fonda heç vaxt dayanmır,
           partnyora yalnız filmin səsi gedir. Filmi səhnənin üzərindən klikləyib idarə edirsən.</p>
         <form id="filmForm" class="film-form" autocomplete="off">
           <input id="filmUrl" placeholder="Sayt ünvanı və ya axtarış — məs. youtube.com" spellcheck="false" />

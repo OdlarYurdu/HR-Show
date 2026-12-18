@@ -1,4 +1,4 @@
-// Watch Party — Media zəngləri: kamera və ekran zəngləri, kodek seçimi, bitrate/keyfiyyət tənzimləməsi
+// Synpeer — Media zəngləri: kamera və ekran zəngləri, kodek seçimi, bitrate/keyfiyyət tənzimləməsi
 'use strict';
 
 // =====================================================================

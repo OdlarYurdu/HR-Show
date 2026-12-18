@@ -1,4 +1,4 @@
-// Watch Party — PeerJS: host/qonaq rolu, serverə qoşulma, yenidən cəhd (backoff)
+// Synpeer — PeerJS: host/qonaq rolu, serverə qoşulma, yenidən cəhd (backoff)
 'use strict';
 
 // =====================================================================

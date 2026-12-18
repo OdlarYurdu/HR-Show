@@ -1,4 +1,4 @@
-// Watch Party — UI vəziyyəti: render(), layout, səs səviyyələri, popover/modallar, düymələr
+// Synpeer — UI vəziyyəti: render(), layout, səs səviyyələri, popover/modallar, düymələr
 'use strict';
 
 // =====================================================================

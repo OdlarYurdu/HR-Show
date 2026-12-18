@@ -1,4 +1,4 @@
-// Watch Party — Reaksiyalar, böyük effektlər (konfeti, ürək, fişəng), dürt
+// Synpeer — Reaksiyalar, böyük effektlər (konfeti, ürək, fişəng), dürt
 'use strict';
 
 // =====================================================================

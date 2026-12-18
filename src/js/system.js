@@ -1,4 +1,4 @@
-// Watch Party — Tətbiq: versiya, avtomatik yeniləmə bildirişi, diaqnostikanın kopyalanması
+// Synpeer — Tətbiq: versiya, avtomatik yeniləmə bildirişi, diaqnostikanın kopyalanması
 'use strict';
 
 // ---------- Diaqnostika ----------
@@ -6,7 +6,7 @@ async function diagReport() {
   const m = window.desktop?.diag ? await window.desktop.diag.get().catch(() => null) : null;
   const sg = window.WPSignal?.status();
   const share = S.filmShare ? 'Kino' : S.screenStream ? 'ekran' : S.remoteScreen ? 'partnyordan' : 'yox';
-  const out = [`Watch Party diaqnostika — ${new Date().toISOString()}`];
+  const out = [`Synpeer diaqnostika — ${new Date().toISOString()}`];
   if (m) {
     out.push(`Versiya ${m.version} · Electron ${m.electron} · Chrome ${m.chrome} · ${m.os}`);
     out.push(`Ekran: ${m.display || '?'} · Pəncərə ${innerWidth}x${innerHeight} @${devicePixelRatio}x`);
@@ -41,7 +41,7 @@ if (window.desktop?.update) {
   const LABEL = { checking: 'Yoxlanılır…', ready: 'Yeniləmə hazırdır', none: 'Ən son versiyadır ✓', error: 'Alınmadı — yenə yoxla' };
   const showUpdate = (st) => {
     if (!st || typeof st !== 'object') return;
-    if (st.current) el.appVersion.textContent = `Watch Party v${st.current}`;
+    if (st.current) el.appVersion.textContent = `Synpeer v${st.current}`;
     const off = st.phase === 'off';
     el.updateCheckBtn.classList.toggle('hidden', off);
     el.updateCheckBtn.disabled = ['checking', 'downloading', 'ready'].includes(st.phase);

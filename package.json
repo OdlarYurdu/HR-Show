@@ -1,10 +1,10 @@
 {
-  "name": "watchparty",
-  "productName": "Watch Party",
+  "name": "synpeer",
+  "productName": "Synpeer",
   "version": "1.6.1",
   "description": "İki nəfərlik birlikdə film izləmə: ekran paylaşımı, çat, səs/video zəngi",
   "main": "main.js",
-  "author": "Watch Party",
+  "author": "Synpeer",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -29,20 +29,18 @@
     "playwright": "1.63.0"
   },
   "build": {
-    "appId": "com.watchparty.desktop",
-    "productName": "Watch Party",
-    "artifactName": "WatchParty-Setup-${version}.${ext}",
+    "appId": "com.synpeer.app",
+    "productName": "Synpeer",
+    "artifactName": "Synpeer-Setup-${version}.${ext}",
     "directories": {
       "output": "dist",
       "buildResources": "build"
     },
     "files": [
       "main.js",
+      "main/**/*",
       "preload.js",
       "film-guard.js",
-      "adblock.js",
-      "updater.js",
-      "diag.js",
       "src/**/*",
       "build/icon.png",
       "package.json"
@@ -64,7 +62,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Watch Party",
+      "shortcutName": "Synpeer",
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico"
     },

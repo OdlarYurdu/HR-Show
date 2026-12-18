@@ -1,4 +1,4 @@
-// Watch Party — Başlanğıc: hər şey yükləndikdən sonra ilk render
+// Synpeer — Başlanğıc: hər şey yükləndikdən sonra ilk render
 'use strict';
 
 // =====================================================================
