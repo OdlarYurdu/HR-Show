@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('desktop', {
     nav: (action) => ipcRenderer.invoke('film-nav', String(action)),
     select: () => ipcRenderer.invoke('film-select'),
     state: () => ipcRenderer.invoke('film-state'),
+    adblock: (on) => ipcRenderer.invoke('film-adblock', on === true),
     input: (ev) => ipcRenderer.send('film-input', ev),
     onState: (cb) => { ipcRenderer.on('film-state', (_e, s) => cb(s)); },
   },

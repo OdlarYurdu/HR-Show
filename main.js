@@ -5,6 +5,7 @@
 const { app, BrowserWindow, session, desktopCapturer, ipcMain, shell } = require('electron');
 const path = require('path');
 const { fileURLToPath } = require('url');
+const adblock = require('./adblock');
 
 const INDEX_PATH = path.join(__dirname, 'src', 'index.html');
 const PICK_TTL_MS = 15000; // seçimdən sonra getDisplayMedia bu müddətdə çağırılmalıdır
@@ -97,10 +98,14 @@ function setupFilmSession() {
   fs.setPermissionCheckHandler((_wc, permission) => permission === 'fullscreen');
   fs.setDisplayMediaRequestHandler((_req, cb) => cb({}));
   fs.on('will-download', (ev) => ev.preventDefault()); // fayl yükləmələri bloklanır
+  // Reklam bloklayıcı (uBlock Origin filtrləri) — siyahılar arxa fonda yüklənir
+  let pending = null;
+  const changed = () => { if (!pending) pending = setTimeout(() => { pending = null; sendFilmState(); }, 300); };
+  adblock.init(fs, changed).catch((e) => console.warn('adblock:', e));
 }
 
 function filmState() {
-  if (!filmAlive()) return { open: false };
+  if (!filmAlive()) return { open: false, adblock: adblock.state() };
   const wc = film.webContents;
   return {
     open: true,
@@ -110,6 +115,7 @@ function filmState() {
     forward: wc.navigationHistory.canGoForward(),
     loading: wc.isLoading(),
     visible: film.isVisible(),
+    adblock: adblock.state(),
   };
 }
 function sendFilmState() {
@@ -147,6 +153,7 @@ function ensureFilm() {
   for (const ev of ['did-navigate', 'did-navigate-in-page', 'page-title-updated', 'did-start-loading', 'did-stop-loading']) {
     wc.on(ev, sendFilmState);
   }
+  wc.on('did-navigate', adblock.resetCount); // yeni səhifə — bloklanan sayğacı sıfırdan
   film.on('show', sendFilmState);
   film.on('hide', sendFilmState);
   // Pəncərəni bağlamaq = Kino-nu bağlamaq (paylaşım da dayanır)
@@ -256,9 +263,10 @@ function init() {
   });
 
   // ---- Kino brauzeri IPC ----
-  ipcMain.handle('film-open', (e, url) => {
+  ipcMain.handle('film-open', async (e, url) => {
     if (!fromApp(e)) throw new Error('forbidden');
     if (typeof url !== 'string' || url.length > 4096 || !isWebUrl(url)) throw new Error('bad url');
+    await adblock.whenReady(5000); // ilk açılışda filtrlər hələ yüklənirsə, qısa gözlə
     ensureFilm().webContents.loadURL(url).catch(() => {}); // yükləmə xətası (məs. offline) — state ilə görünür
     sendFilmState();
     return true;
@@ -280,6 +288,13 @@ function init() {
     if (!fromApp(e)) throw new Error('forbidden');
     if (!filmAlive()) throw new Error('no film');
     pendingSource = { film: true, t: Date.now() };
+  });
+  ipcMain.handle('film-adblock', (e, on) => {
+    if (!fromApp(e)) throw new Error('forbidden');
+    if (typeof on !== 'boolean') throw new Error('bad value');
+    adblock.setEnabled(on);
+    if (filmAlive()) film.webContents.reloadIgnoringCache(); // dəyişiklik dərhal görünsün (keşdəki reklam faylları da)
+    return adblock.state();
   });
   ipcMain.handle('film-state', (e) => {
     if (!fromApp(e)) throw new Error('forbidden');

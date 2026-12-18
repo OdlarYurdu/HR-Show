@@ -1,7 +1,7 @@
 {
   "name": "watchparty",
   "productName": "Watch Party",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "İki nəfərlik birlikdə film izləmə: ekran paylaşımı, çat, səs/video zəngi",
   "main": "main.js",
   "author": "Watch Party",
@@ -33,6 +33,7 @@
       "main.js",
       "preload.js",
       "film-guard.js",
+      "adblock.js",
       "src/**/*",
       "build/icon.png",
       "package.json"
@@ -66,5 +67,8 @@
       "enableEmbeddedAsarIntegrityValidation": true,
       "onlyLoadAppFromAsar": true
     }
+  },
+  "dependencies": {
+    "@ghostery/adblocker-electron": "2.20.3"
   }
 }

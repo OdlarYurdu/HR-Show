@@ -34,8 +34,12 @@ Kino brauzerində bu problem yoxdur:
 - Filmi **birbaşa səhnədən idarə edirsən**: klik, siçan təkəri, klaviatura (Space, oxlar, axtarış qutusuna yazmaq) sayta ötürülür.
   Səhnəyə klik edəndə ünvan panelində **⌨️ Filmdə** görünür; klaviaturanı tətbiqə qaytarmaq üçün kənara klik et.
 - Yuxarıdakı panel: geri / irəli / yenilə / ünvan sətri / **ayrıca pəncərədə aç** (saytı birbaşa öz pəncərəsində idarə etmək üçün) / bağla.
+- 🛡️ **Reklam bloklayıcı** daxildir — **uBlock Origin**-in filtr siyahıları (uBO filters, EasyList, EasyPrivacy, Peter Lowe), Ghostery-nin açıq mənbəli mühərriki ilə.
+  Siyahılar gündə bir dəfə avtomatik yenilənir və kompüterdə saxlanılır. Ünvan panelindəki 🛡️ nişanı bu səhifədə neçə sorğunun bloklandığını göstərir;
+  sayt düzgün işləməsə, 🛡️-ə klik → söndürülür (səhifə yenilənir), yenə klik → açılır.
 - Yalnız **filmin səsi** gedir — sistem səsi, bildirişlər, partnyorun səsi qarışmır. Linux/macOS-da da səslə işləyir.
 - Görüntü 1600×900 / 30 fps; partnyorda keyfiyyət ilk 2-3 saniyədə qalxır.
+  Kompüterdə aparat (GPU) H.264 kodlayıcısı varsa, avtomatik o istifadə olunur — prosessor yüklənmir.
 - Kino ayrıca, təcrid olunmuş sessiyadır: sayt kamera/mikrofon/ekran ala bilməz, yükləmə və popup bloklanır, tətbiqin API-sinə çıxışı yoxdur.
   Sayta bir dəfə daxil olsan (YouTube və s.), giriş növbəti dəfə yadda qalır.
 
@@ -70,6 +74,14 @@ Kino brauzerində bu problem yoxdur:
 - **Səs səviyyəsi** (🔊) — filmin və partnyorun səsi ayrıca, yalnız sənin tərəfində.
 - Çat bağlı olanda yeni mesaj **bildiriş** kimi görünür, 💬 düyməsində oxunmamış sayı.
 
+### 📉 Partnyor filmi bulanıq (144p kimi) görürsə
+- **Kino brauzerini işlət.** Brauzer pəncərəsini kiçik açıb paylaşanda partnyor o kiçik pəncərəni böyüdülmüş görür, sayt da (YouTube və s.) kiçik pleyer üçün keyfiyyəti özü aşağı salır. Kino həmişə 1600×900 ölçüsündə işləyir.
+- Yuxarı sağdakı **ping düyməsinə** klik et: *Göndərilir/Qəbul edilir* (ölçü, fps), *Kodek* (aparat/proqram) və *Məhdudiyyət* görünür:
+  - **Prosessor** — kompüter kodlamağa çatdırmır: ağır proqramları bağla, noutbuku elektrikə qoş;
+  - **İnternet sürəti** — 5 GHz Wi-Fi və ya kabel, başqa yükləmələri dayandır.
+- Keyfiyyət 10 saniyədən çox aşağı qalsa, paylaşan tərəfə çatda səbəbi ilə birlikdə xəbərdarlıq gəlir.
+- Tərtibatçılar üçün: mənbədən işə salanda DevTools-da `localStorage['wp-codec'] = 'h264'` və ya `'vp8'` ilə kodeki əl ilə seçmək olar.
+
 ### Məsləhətlər
 - **Saytdakı film üçün Kino brauzerini işlət** — iki proqramı üst-üstə qoymağa ehtiyac qalmır.
 - Pəncərə paylaşanda **filmi tam ekran oynatma** — pəncərə rejimində oynat, tətbiq onu tutur; izləyən tərəf öz tətbiqində `F` ilə tam ekran edir.
@@ -94,7 +106,8 @@ Kino brauzerində bu problem yoxdur:
   Wi-Fi/şəbəkə dəyişəndə (2.4 ↔ 5 GHz, mobil internet) gözləmədən dərhal yenidən qoşulur.
 - Wi-Fi düşsə: ölü bağlantı 15 san ərzində aşkarlanır; kamera/ekran zəngi düşsə, data bağlantısı sağ olduqca özü bərpa olunur.
 - Birbaşa bağlantı qurula bilməsə (CGNAT, mobil internet), PeerJS-in pulsuz **TURN** serverləri avtomatik istifadə olunur.
-- Ekran: 1080p/30fps-ə qədər, ~6 Mbps, `contentHint = motion`, başlanğıc bitrate 2.5 Mbps (keyfiyyət dərhal yüksək olur); film səsi **Opus stereo, 256 kbps**.
+- Ekran: 1080p/30fps-ə qədər, ~6 Mbps, başlanğıc bitrate 2.5 Mbps (keyfiyyət dərhal yüksək olur), `degradationPreference = balanced`
+  (zəif şəraitdə ölçü kəskin düşmür, əvvəl fps bir az azalır); aparat H.264 varsa o seçilir, yoxdursa VP8. Film səsi **Opus stereo, 256 kbps**.
 
 ## 🔒 Təhlükəsizlik
 
@@ -106,7 +119,7 @@ Kino brauzerində bu problem yoxdur:
 | Electron | `contextIsolation`, `sandbox`, Node API yoxdur, sərt CSP, DevTools quraşdırılmış versiyada bağlı, naviqasiya/yönləndirmə/webview/yeni pəncərə bloklanır |
 | IPC | Yalnız öz səhifəmizdən gələn sorğular; ekran yalnız seçicidə göstərilən mənbədən, seçimdən 15 san ərzində, bir dəfə tutulur |
 | İcazələr | Yalnız kamera/mikrofon, ekran, tam ekran, kopyalama — və yalnız tətbiqin öz səhifəsinə |
-| Kino brauzeri | Ayrı sessiya (`persist:film`), `sandbox`, Node/API yoxdur; yalnız `http(s)`; kamera/mikrofon/ekran/yükləmə/popup bloklanır; siçan/klaviatura ötürülməsi main-də yoxlanılır (tip, koordinat, limit) |
+| Kino brauzeri | Ayrı sessiya (`persist:film`), `sandbox`, Node/API yoxdur; yalnız `http(s)`; kamera/mikrofon/ekran/yükləmə/popup bloklanır; siçan/klaviatura ötürülməsi main-də yoxlanılır (tip, koordinat, limit); reklam/izləyici sorğuları uBO filtrləri ilə bloklanır |
 | Electron fuses | `RunAsNode`, `NODE_OPTIONS`, `--inspect` söndürülüb; ASAR bütövlüyü yoxlanılır, tətbiq yalnız ASAR-dan yüklənir |
 | CI | Action-lar commit SHA ilə bərkidilib, build job-u yalnız oxuma icazəsi ilə işləyir, PeerJS faylının hash-i npm paketi ilə yoxlanılır |
 
@@ -124,8 +137,8 @@ npm run dist         # dist/WatchParty-Setup-<versiya>.exe (Windows-da və ya wi
 ```
 
 ### Yeni versiya buraxmaq
-1. `package.json`-da `version`-u artır (məs. `1.2.0`), commit və push et.
-2. GitHub-da **Releases → Draft a new release** → yeni tag yaz (`v1.2.0`) → **Publish release**.
+1. `package.json`-da `version`-u artır (məs. `1.3.0`), commit və push et.
+2. GitHub-da **Releases → Draft a new release** → yeni tag yaz (`v1.3.0`) → **Publish release**.
 3. GitHub Actions Windows-da `.exe`-ni build edib həmin Release-ə avtomatik əlavə edir (~5-10 dəq,
    `.github/workflows/build.yml`).
 
@@ -141,6 +154,7 @@ Beləliklə partnyor telefondan və ya Linux/macOS-dan da qoşula bilər (telefo
 |---|---|
 | `main.js` | Electron main: pəncərə, icazələr, ekran seçicisi, Kino brauzeri, `setDisplayMediaRequestHandler` (sistem səsi / tab səsi), IPC yoxlaması |
 | `preload.js` | Renderer-ə yalnız ekran seçicisi və Kino idarəsi API-sini açır |
+| `adblock.js` | Kino üçün reklam bloklayıcı: filtr siyahılarını yükləyir/saxlayır, aç/söndür, bloklanan sayğac (`@ghostery/adblocker-electron`, MPL-2.0) |
 | `film-guard.js` | Kino brauzerinin preload-u: saytdan "gizli pəncərə" siqnallarını gizlədir (API açmır) |
 | `src/app.js` | Otaq məntiqi, təsdiq, WebRTC zəngləri, ekran paylaşımı, çat, reaksiyalar, keyfiyyət, qısayollar |
 | `src/index.html`, `src/style.css` | UI (kinoteatr teması) |

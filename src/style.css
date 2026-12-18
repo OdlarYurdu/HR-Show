@@ -395,6 +395,11 @@ body.idle .stage-label { bottom: 24px; }
   border-radius: 9px; background: rgba(255, 255, 255, 0.06); min-width: 0; }
 .fb-form .i { width: 15px; height: 15px; opacity: .6; }
 .fb-form input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; font-size: 13px; }
+.film-bar .shield { position: relative; color: var(--ok); }
+.film-bar .shield.off { color: var(--muted); }
+.film-bar .shield.off .i { opacity: .55; }
+.shield-count { position: absolute; right: -3px; bottom: -2px; min-width: 16px; height: 15px; padding: 0 3px; border-radius: 8px;
+  background: var(--ok); color: #04150a; font: 700 9.5px/15px system-ui, sans-serif; text-align: center; pointer-events: none; }
 .fb-kbd { flex: none; padding: 4px 8px; margin-right: 2px; border-radius: 8px; font-size: 12px; white-space: nowrap;
   background: rgba(242, 193, 78, 0.16); color: var(--gold); border: 1px solid rgba(242, 193, 78, 0.35); }
 /* Filmi idarə edərkən səhnə üst/alt panellərin altında qalmasın: saytın axtarış qutusu və pleyer düymələri klikə açıq olsun */

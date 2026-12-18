@@ -739,6 +739,33 @@ function screenSdp(sdp) {
   return sdp;
 }
 
+// Ekran üçün aparat (GPU) kodlayıcısı: varsa H.264 seçilir — prosessoru yükləmir, keyfiyyət düşmür.
+// Yoxdursa VP8 (proqram) qalır. Əl ilə: localStorage 'wp-codec' = 'h264' | 'vp8'.
+let preferH264 = false;
+(async () => {
+  const force = localStorage.getItem('wp-codec');
+  if (force === 'h264' || force === 'vp8') { preferH264 = force === 'h264'; return; }
+  try {
+    const info = await navigator.mediaCapabilities.encodingInfo({
+      type: 'webrtc',
+      video: { contentType: 'video/H264;level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f', width: 1600, height: 900, bitrate: 5_000_000, framerate: 30 },
+    });
+    preferH264 = !!(info.supported && info.powerEfficient);
+  } catch {}
+})();
+// m=video sətrində H.264 (packetization-mode=1 əvvəl) birinci yerə keçir; cavab verən tərəf bu sıranı saxlayır
+function preferH264Sdp(sdp) {
+  if (!preferH264) return sdp;
+  return sdp.replace(/^(m=video \d+ [^ ]+ )([\d ]+)$/m, (all, head, list) => {
+    const pts = list.trim().split(' ');
+    const isH264 = (pt) => new RegExp(`^a=rtpmap:${pt} H264/90000`, 'mi').test(sdp);
+    const pm1 = (pt) => new RegExp(`^a=fmtp:${pt} .*packetization-mode=1`, 'mi').test(sdp);
+    const h = pts.filter(isH264).sort((a, b) => pm1(b) - pm1(a));
+    return h.length ? head + [...h, ...pts.filter((pt) => !h.includes(pt))].join(' ') : all;
+  });
+}
+const screenSdpOut = (sdp) => preferH264Sdp(screenSdp(sdp));
+
 function onIncomingCall(call) {
   if (!S.conn || call.peer !== S.conn.peer || !S.admitted) return call.close(); // yalnız təsdiqlənmiş partnyordan
   const kind = call.metadata?.kind;
@@ -837,7 +864,7 @@ function callScreen() {
   if (!S.peer || !S.conn?.open || !S.admitted || !S.screenStream) return;
   if (S.screenOut) { const o = S.screenOut; S.screenOut = null; o.close(); }
   send({ type: 'screen-start' });
-  const call = S.peer.call(S.conn.peer, S.screenStream, { metadata: { kind: 'screen' }, sdpTransform: screenSdp });
+  const call = S.peer.call(S.conn.peer, S.screenStream, { metadata: { kind: 'screen' }, sdpTransform: screenSdpOut });
   S.screenOut = call;
   call.on('close', () => {
     if (S.screenOut !== call) return;
@@ -862,6 +889,9 @@ async function tuneSenders(pc) {
       if (!p.encodings?.length) continue;
       p.encodings[0].maxBitrate = 6_000_000; // ~6 Mbps: 1080p film üçün kifayətdir
       p.encodings[0].maxFramerate = 30;
+      // "motion" işarəsi standartda kadr sürətini qoruyub ölçünü kəskin salır (144p-yə qədər).
+      // Film üçün balans: əvvəl fps bir az düşür, ölçü daha gec və az kiçilir.
+      p.degradationPreference = 'balanced';
       await sender.setParameters(p);
     } catch (e) {
       console.warn('bitrate:', e);
@@ -908,6 +938,8 @@ function setupShare(stream, wantAudio, film = false) {
   S.screenStream = stream;
   S.filmShare = film;
   S.shareStartedAt = Date.now();
+  S.lowQ = 0;
+  S.lowQWarned = false;
   const v = stream.getVideoTracks()[0];
   if (v) {
     v.contentHint = 'motion'; // film: kəskinlikdən çox axıcılıq vacibdir
@@ -1010,6 +1042,15 @@ function renderFilmBar() {
   el.fbReload.title = S.film.loading ? 'Dayandır' : 'Yenilə';
   el.fbShow.title = S.film.visible ? 'Ayrıca pəncərəni gizlət' : 'Ayrıca pəncərədə aç (birbaşa idarə)';
   el.fbShow.setAttribute('aria-pressed', String(!!S.film.visible));
+  const ab = S.film.adblock || {};
+  const abOn = ab.enabled !== false;
+  el.fbShield.classList.toggle('off', !abOn);
+  el.fbShield.setAttribute('aria-pressed', String(abOn));
+  el.fbShield.title = !abOn ? 'Reklam bloklayıcı bağlıdır — açmaq üçün klik'
+    : !ab.ready ? 'Reklam bloklayıcı: filtrlər yüklənir…'
+    : `Reklam bloklayıcı açıqdır (uBlock Origin filtrləri) — bu səhifədə ${ab.blocked || 0} sorğu bloklandı.\nSayt düzgün işləməsə, söndürmək üçün klik`;
+  el.fbShieldCount.textContent = ab.blocked > 99 ? '99+' : String(ab.blocked || 0);
+  el.fbShieldCount.classList.toggle('hidden', !abOn || !ab.blocked);
 }
 const filmNav = (a) => window.desktop.film.nav(a).catch(() => {});
 el.fbBack.onclick = () => filmNav('back');
@@ -1017,6 +1058,14 @@ el.fbFwd.onclick = () => filmNav('forward');
 el.fbReload.onclick = () => filmNav(S.film.loading ? 'stop' : 'reload');
 el.fbShow.onclick = () => filmNav(S.film.visible ? 'hide' : 'show');
 el.fbClose.onclick = () => stopShare();
+el.fbShield.onclick = async () => {
+  const on = S.film.adblock?.enabled === false;
+  try {
+    S.film.adblock = await window.desktop.film.adblock(on);
+    renderFilmBar();
+    sys(on ? '🛡️ Reklam bloklayıcı açıldı, səhifə yenilənir.' : 'Reklam bloklayıcı söndürüldü, səhifə yenilənir.');
+  } catch {}
+};
 el.fbForm.onsubmit = (e) => {
   e.preventDefault();
   window.desktop.film.open(normalizeUrl(el.fbUrl.value)).catch((err) => sys('Açılmadı: ' + err.message, 'warn'));
@@ -1276,6 +1325,9 @@ async function pollStats() {
     if (prevStats.size > 20) prevStats.delete(prevStats.keys().next().value);
   }
 
+  const codec = v?.codecId && report.get(v.codecId)?.mimeType?.split('/')[1];
+  const hw = v?.powerEfficientEncoder ?? v?.powerEfficientDecoder;
+  if (v?.type === 'outbound-rtp' && call === S.screenOut) watchShareQuality(v);
   const rtt = pair?.currentRoundTripTime != null ? Math.round(pair.currentRoundTripTime * 1000) : null;
   let level = 'none';
   if (rtt != null) {
@@ -1288,7 +1340,22 @@ async function pollStats() {
     fps: v?.framesPerSecond, w: v?.frameWidth, h: v?.frameHeight,
     dir: v?.type === 'outbound-rtp' ? 'out' : 'in',
     limit: v?.qualityLimitationReason && v.qualityLimitationReason !== 'none' ? v.qualityLimitationReason : null,
+    codec: codec ? `${codec}${hw === true ? ' · aparat (GPU)' : hw === false ? ' · proqram' : ''}` : null,
   });
+}
+
+// Paylaşan tərəfə: keyfiyyət 10+ san aşağı qalırsa, səbəbi və nə etmək lazım olduğu bir dəfə yazılır
+function watchShareQuality(v) {
+  const src = S.screenStream?.getVideoTracks()[0]?.getSettings();
+  const reason = v.qualityLimitationReason;
+  const low = src?.height && v.frameHeight && v.frameHeight < src.height * 0.6 && (reason === 'cpu' || reason === 'bandwidth');
+  S.lowQ = low ? (S.lowQ || 0) + 1 : 0;
+  if (S.lowQ < 5 || S.lowQWarned) return;
+  S.lowQWarned = true;
+  const size = `${v.frameWidth}×${v.frameHeight}`;
+  sys(reason === 'cpu'
+    ? `⚠️ Film partnyora ${size} gedir: kompüter görüntünü kodlamağa çatdırmır. Ağır proqramları bağla, noutbuku elektrikə qoş.`
+    : `⚠️ Film partnyora ${size} gedir: internet sürəti çatmır. 5 GHz Wi-Fi və ya kabel daha yaxşıdır, başqa yükləmələri dayandır.`, 'warn');
 }
 setInterval(pollStats, 2000);
 
@@ -1306,6 +1373,7 @@ function setQuality(q) {
     ['Bitrate', q.kbps != null ? (q.kbps >= 1000 ? `${(q.kbps / 1000).toFixed(1)} Mbps` : `${Math.round(q.kbps)} kbps`) : '—'],
   ] : [['Vəziyyət', 'Partner bağlı deyil']];
   if (q?.loss != null) rows.push(['Paket itkisi', `${q.loss.toFixed(1)}%`]);
+  if (q?.codec) rows.push(['Kodek', q.codec]);
   if (q?.limit) rows.push(['Məhdudiyyət', { bandwidth: 'İnternet sürəti', cpu: 'Prosessor', other: 'Digər' }[q.limit] || q.limit]);
   el.qualityList.replaceChildren(...rows.flatMap(([k, v]) => [
     Object.assign(document.createElement('dt'), { textContent: k }),
