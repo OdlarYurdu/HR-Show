@@ -8,6 +8,16 @@ const fs = require('fs/promises');
 const path = require('path');
 const { ElectronBlocker, adsAndTrackingLists } = require('@ghostery/adblocker-electron');
 
+// uBO siyahılarında "!#if env_firefox ... !#else ... !#endif" blokları var. Bunlar emal olunmasa,
+// HƏR İKİ budaq (Firefox/Safari üçün olanlar da) Chromium-da işə düşür və saytları gözlənilmədən
+// poza bilir. Ona görə mühit Chromium kimi elan olunur (uBO-nun Chromium-dakı davranışı kimi).
+const ENV = new Map([ // Ghostery-nin Env sinfi sadəcə Map-dır
+  ['env_chromium', true], ['env_firefox', false], ['env_safari', false], ['env_edge', false],
+  ['env_mobile', false], ['env_mv3', false], ['ext_ublock', true], ['ext_devbuild', false],
+  ['cap_html_filtering', false], ['cap_user_stylesheet', true], ['cap_ipaddress', false],
+  ['adguard', false], ['adguard_ext_chromium', false],
+]);
+
 const MAX_AGE_MS = 24 * 3600 * 1000; // siyahılar gündə bir dəfə yenilənir
 const FETCH_TIMEOUT_MS = 20000;
 
@@ -19,7 +29,7 @@ let onChange = () => {};
 let readyResolve;
 const ready = new Promise((r) => { readyResolve = r; });
 
-const cacheFile = () => path.join(app.getPath('userData'), 'adblock-engine.bin');
+const cacheFile = () => path.join(app.getPath('userData'), 'adblock-engine-v2.bin'); // v2: preprosessorlarla
 const prefsFile = () => path.join(app.getPath('userData'), 'adblock.json');
 
 // Electron-un şəbəkəsi ilə (sistem proksisi də işləyir); 200 olmayan cavab xəta sayılır
@@ -59,14 +69,17 @@ function activate(engine) {
 async function loadCached() {
   try {
     const [buf, st] = await Promise.all([fs.readFile(cacheFile()), fs.stat(cacheFile())]);
-    return { engine: ElectronBlocker.deserialize(new Uint8Array(buf)), fresh: Date.now() - st.mtimeMs < MAX_AGE_MS };
+    const engine = ElectronBlocker.deserialize(new Uint8Array(buf));
+    engine.updateEnv(ENV);
+    return { engine, fresh: Date.now() - st.mtimeMs < MAX_AGE_MS };
   } catch {
     return null; // yoxdur, köhnə versiyadır və ya pozulub — yenidən yüklənəcək
   }
 }
 
 async function refresh() {
-  const engine = await ElectronBlocker.fromLists(fetchText, adsAndTrackingLists, { loadCosmeticFilters: true, loadNetworkFilters: true });
+  const engine = await ElectronBlocker.fromLists(fetchText, adsAndTrackingLists, { loadCosmeticFilters: true, loadNetworkFilters: true, loadPreprocessors: true });
+  engine.updateEnv(ENV);
   const tmp = `${cacheFile()}.tmp`;
   await fs.writeFile(tmp, engine.serialize());
   await fs.rename(tmp, cacheFile());

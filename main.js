@@ -2,7 +2,7 @@
 // Pəncərəni açır, ekran seçicisi üçün mənbələri verir və getDisplayMedia sorğusunu idarə edir.
 'use strict';
 
-const { app, BrowserWindow, session, desktopCapturer, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, session, desktopCapturer, ipcMain, shell, screen } = require('electron');
 const path = require('path');
 const { fileURLToPath } = require('url');
 const adblock = require('./adblock');
@@ -10,7 +10,25 @@ const adblock = require('./adblock');
 const INDEX_PATH = path.join(__dirname, 'src', 'index.html');
 const PICK_TTL_MS = 15000; // seçimdən sonra getDisplayMedia bu müddətdə çağırılmalıdır
 const FILM_PARTITION = 'persist:film'; // Kino brauzeri: ayrıca sessiya (cookie-lər tətbiqdən ayrı saxlanılır)
-const FILM_SIZE = { width: 1600, height: 900 }; // tutulan görüntünün ölçüsü (DIP) — 1080p videonu seçdirir
+// Kino pəncərəsinin səhifə ölçüsü (DIP). Həmişə 16:9 və ekrana sığan olmalıdır: yüksək miqyasda
+// (məs. 3840×2400 @250% = 1536×960 DIP) Windows 1600 enli pəncərəni sıxır, 16:9 pozulur və
+// saytın "tam ekran"ında kliklər sürüşürdü.
+const FILM_TARGET = { 900: { width: 1600, height: 900 }, 1080: { width: 1920, height: 1080 } };
+let filmQ = 900;
+function filmFitSize() {
+  const t = FILM_TARGET[filmQ];
+  let wa = { width: t.width, height: t.height + 80 };
+  try { wa = (win && !win.isDestroyed() ? screen.getDisplayMatching(win.getBounds()) : screen.getPrimaryDisplay()).workArea; } catch {}
+  const maxW = Math.min(t.width, wa.width - 16, Math.floor(((wa.height - 48) * 16) / 9));
+  const width = Math.max(640, Math.floor(maxW / 16) * 16);
+  return { width, height: (width / 16) * 9 };
+}
+function fitFilm() {
+  if (!filmAlive()) return;
+  const { width, height } = filmFitSize();
+  const [cw, ch] = film.getContentSize();
+  if (cw !== width || ch !== height) film.setContentSize(width, height);
+}
 
 // Arxa fonda olanda heç nə yavaşlamasın (film, zəng, ekran tutma)
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
@@ -133,6 +151,8 @@ function parkFilm() {
   film.setSkipTaskbar(true);
   film.setPosition(-32000, -32000);
   filmParked = true;
+  fitFilm();
+  refreshViewport();
   sendFilmState();
 }
 function showFilm() {
@@ -157,7 +177,7 @@ function ensureFilm() {
   filmParked = false;
   filmBounds = null;
   film = new BrowserWindow({
-    ...FILM_SIZE,
+    ...filmFitSize(),
     useContentSize: true,
     show: false, // gizli işləyir: səhnədə görünür, kliklər oradan ötürülür
     title: 'Watch Party — Kino',
@@ -193,6 +213,12 @@ function ensureFilm() {
   // Pəncərəni bağlamaq = Kino-nu bağlamaq (paylaşım da dayanır)
   film.on('closed', () => { film = null; stopMediaPoll(); sendFilmState(); });
   wc.on('did-navigate', () => { mediaFrame = null; });
+  // Saytın "tam ekran"ı səhifənin ölçüsünü dəyişə bilər — kliklər üçün real ölçünü yenilə
+  for (const ev of ['did-finish-load', 'enter-html-full-screen', 'leave-html-full-screen']) {
+    wc.on(ev, () => { refreshViewport(); setTimeout(refreshViewport, 300); setTimeout(refreshViewport, 1000); });
+  }
+  film.on('resize', refreshViewport);
+  filmVP = null;
   startMediaPoll();
   return film;
 }
@@ -217,7 +243,15 @@ const mediaScript = (action, value) => `(() => {
     const a = Math.max(0, r.width) * Math.max(0, r.height);
     if (a > best && (x.readyState > 0 || x.duration > 0)) { best = a; v = x; }
   }
-  if (!v) return null;
+  // Pleyerin öz xəta ekranı (YouTube: "Something went wrong" / "An error occurred")
+  let err = false;
+  try {
+    const e = document.querySelector('.ytp-error, .html5-video-player.ytp-error-state, .vjs-error-display:not(.vjs-hidden), .jw-state-error');
+    err = !!(e && e.getClientRects().length && getComputedStyle(e).display !== 'none' && getComputedStyle(e).visibility !== 'hidden');
+  } catch {}
+  const ad = !!document.querySelector('.html5-video-player.ad-showing');
+  if (!v) return err ? { area: 1, err: true } : null;
+  if (v.error && v.error.code !== 1) err = true; // 1 = istifadəçi dayandırıb, xəta deyil
   const act = ${JSON.stringify(action)}, val = ${Number(value) || 0};
   try {
     if (act === 'toggle') { if (v.paused) v.play().catch(() => {}); else v.pause(); }
@@ -226,7 +260,7 @@ const mediaScript = (action, value) => `(() => {
     else if (act === 'seek' && isFinite(v.duration)) v.currentTime = Math.min(Math.max(0, v.currentTime + val), v.duration - 0.5);
     else if (act === 'seekTo' && isFinite(v.duration)) v.currentTime = Math.min(Math.max(0, val), v.duration - 0.5);
   } catch {}
-  return { area: best, t: v.currentTime, d: v.duration, paused: act === 'toggle' ? !v.paused : v.paused, ended: v.ended };
+  return { area: best, t: v.currentTime, d: v.duration, paused: act === 'toggle' ? !v.paused : v.paused, ended: v.ended, rs: v.readyState, err, ad };
 })()`;
 
 let mediaFrame = null; // son tapılan pleyer çərçivəsi (hər saniyə bütün iframe-ləri gəzməmək üçün)
@@ -234,16 +268,23 @@ const num = (x) => (Number.isFinite(x) ? x : null);
 function cleanMedia(r) {
   if (!r || typeof r !== 'object') return null;
   const t = num(r.t), d = num(r.d);
-  if (t === null) return null;
-  return { t: Math.max(0, t), d: d !== null && d > 0 && d < 1e7 ? d : null, paused: !!r.paused, ended: !!r.ended };
+  if (t === null) return r.err === true ? { t: null, d: null, paused: true, ended: false, err: true } : null;
+  return { t: Math.max(0, t), d: d !== null && d > 0 && d < 1e7 ? d : null, paused: !!r.paused, ended: !!r.ended, err: r.err === true, stalled: num(r.rs) !== null && r.rs < 3, ad: r.ad === true };
 }
+// İstifadəçi jesti yalnız oynatma üçün lazımdır; hər saniyəlik yoxlama ("get") jest kimi göndərilmir
+const GESTURE = new Set(['toggle', 'play']);
 async function runMedia(frame, action, value) {
-  try { return await frame.executeJavaScript(mediaScript(action, value), true); } catch { return null; }
+  try { return await frame.executeJavaScript(mediaScript(action, value), GESTURE.has(action)); } catch { return null; }
 }
-async function filmMedia(action, value = 0) {
+async function filmMedia(action, value = 0, rescan = false) {
   if (!filmAlive() || !MEDIA_ACTIONS.has(action)) return { ok: false };
   const v = Math.max(-1e6, Math.min(1e6, Number(value) || 0));
   let frame = mediaFrame && !mediaFrame.isDestroyed?.() && mediaFrame.detached !== true ? mediaFrame : null;
+  // Adi yoxlamada yalnız tapılmış çərçivə soruşulur; bütün çərçivələr (reklam iframe-ləri də) ara-sıra skan olunur
+  if (frame && action === 'get' && !rescan) {
+    const r = cleanMedia(await runMedia(frame, 'get', 0));
+    if (r && r.d > 0) return { ok: true, ...r };
+  }
   if (!frame || action === 'get') {
     // Ən böyük videosu olan çərçivəni tap (YouTube: əsas səhifə; film saytları: çox vaxt iframe)
     const frames = film.webContents.mainFrame.framesInSubtree;
@@ -258,30 +299,125 @@ async function filmMedia(action, value = 0) {
   const r = cleanMedia(await runMedia(frame, action, v));
   return r ? { ok: true, ...r } : { ok: false };
 }
+// Pəncərəyə yalnız lazım olan sahələr gedir (daxili xəta/ilişmə işarələri yox)
+function publicMedia(st) {
+  if (!st || !st.ok || st.t === null || st.t === undefined) return { ok: false };
+  return { ok: true, t: st.t, d: st.d, paused: st.paused, ended: st.ended };
+}
+
+// ---------------------------------------------------------------------------
+// Avtomatik bərpa: YouTube bəzən bir müddət sonra "Something went wrong" deyib ilişir (reklam
+// bloklayıcısı söndürülsə də). Tətbiqi yenidən açmaq düzəldir, çünki səhifə sıfırdan yüklənir —
+// eyni şeyi avtomatik edirik: xəta ekranı və ya uzun ilişmə görüləndə səhifə yenilənir və video
+// eyni saniyədən (eyni oynat/dayandır vəziyyətində) davam edir. Sonsuz dövr olmasın deyə limitlidir.
+// ---------------------------------------------------------------------------
+const HEAL_ERR_MS = 2500; // xəta ekranı bu qədər qalsa
+const HEAL_STALL_MS = 30000; // oynayır, amma vaxt irəliləmir və bufer boşdur
+const HEAL_MAX = 3; // 10 dəqiqədə ən çox
+const heal = { url: '', t: 0, playing: false, lastT: -1, movedAt: 0, errAt: 0, tries: [], resume: null, gaveUp: false };
+function healNotify(info) { if (win && !win.isDestroyed()) win.webContents.send('film-heal', info); }
+function healReset() { Object.assign(heal, { url: '', t: 0, playing: false, lastT: -1, movedAt: Date.now(), errAt: 0, resume: null }); }
+function healRecover(reason) {
+  if (!filmAlive()) return;
+  const wc = film.webContents;
+  const now = Date.now();
+  heal.tries = heal.tries.filter((x) => now - x < 10 * 60e3);
+  if (heal.tries.length >= HEAL_MAX) {
+    if (!heal.gaveUp) { heal.gaveUp = true; healNotify({ phase: 'fail', reason }); }
+    return;
+  }
+  heal.gaveUp = false;
+  heal.tries.push(now);
+  const t = heal.url === wc.getURL() ? heal.t : 0;
+  heal.resume = { t, play: heal.playing, until: now + 45000 };
+  heal.errAt = 0;
+  heal.movedAt = now;
+  mediaFrame = null;
+  healNotify({ phase: 'reload', reason, t });
+  wc.reload();
+}
+async function healTick(st) {
+  const now = Date.now();
+  if (heal.resume) {
+    // Yeniləmədən sonra: video hazır olan kimi əvvəlki saniyəyə qayıt
+    if (now > heal.resume.until) { heal.resume = null; return; }
+    if (!st.ok || st.err || st.ad || st.t === null || !(st.d > 0)) return;
+    const { t, play } = heal.resume;
+    heal.resume = null;
+    if (t > 1 && Math.abs(st.t - t) > 1.5) await filmMedia('seekTo', t);
+    await filmMedia(play ? 'play' : 'pause');
+    heal.movedAt = Date.now();
+    heal.lastT = -1;
+    healNotify({ phase: 'ok', t });
+    return;
+  }
+  if (!st.ok) { heal.errAt = 0; return; }
+  if (st.err) {
+    if (!heal.errAt) heal.errAt = now;
+    else if (now - heal.errAt >= HEAL_ERR_MS) healRecover('error');
+    return;
+  }
+  heal.errAt = 0;
+  if (st.paused || st.ended || Math.abs(st.t - heal.lastT) > 0.05) heal.movedAt = now;
+  heal.lastT = st.t;
+  if (st.ad) return; // reklam gedirsə vaxtı yadda saxlamırıq
+  if (!st.ended && st.t > 0.5) Object.assign(heal, { url: film.webContents.getURL(), t: st.t, playing: !st.paused });
+  if (!st.paused && !st.ended && st.stalled && now - heal.movedAt > HEAL_STALL_MS) healRecover('stall');
+}
+
 let mediaTimer = null;
+let mediaTick = 0;
 let lastMediaJson = '';
+let mediaBusy = false;
 function startMediaPoll() {
   if (mediaTimer) return;
+  healReset();
+  heal.tries = [];
+  heal.gaveUp = false;
   mediaTimer = setInterval(async () => {
     if (!filmAlive()) { stopMediaPoll(); return; }
-    const st = await filmMedia('get');
-    const j = JSON.stringify(st);
-    if (j !== lastMediaJson && win && !win.isDestroyed()) { lastMediaJson = j; win.webContents.send('film-media', st); }
+    if (mediaBusy) return; // əvvəlki yoxlama hələ bitməyib (ağır səhifə) — üst-üstə yığılmasın
+    mediaBusy = true;
+    try {
+      mediaTick++;
+      if (mediaTick % 5 === 0) refreshViewport();
+      const st = await filmMedia('get', 0, mediaTick % 4 === 0);
+      await healTick(st);
+      const pub = publicMedia(st);
+      const j = JSON.stringify(pub);
+      if (j !== lastMediaJson && win && !win.isDestroyed()) { lastMediaJson = j; win.webContents.send('film-media', pub); }
+    } catch {} finally { mediaBusy = false; }
   }, 1000);
 }
 function stopMediaPoll() {
   clearInterval(mediaTimer);
   mediaTimer = null;
   mediaFrame = null;
+  mediaBusy = false;
+  heal.resume = null;
   lastMediaJson = '';
   if (win && !win.isDestroyed()) win.webContents.send('film-media', { ok: false });
+}
+
+// Səhifənin real ölçüsü (DIP). Pəncərə ölçüsü ilə həmişə eyni deyil: tutulan tab "tam ekran"a keçəndə
+// Chromium səhifəni tutma nisbətinə görə yenidən ölçür. Təcrid olunmuş dünyada oxunur (sayt saxtalaşdıra bilmir).
+let filmVP = null;
+async function refreshViewport() {
+  if (!filmAlive()) return;
+  try {
+    const wc = film.webContents;
+    const r = await wc.executeJavaScriptInIsolatedWorld(1013, [{ code: '[innerWidth, innerHeight]' }]);
+    const z = wc.getZoomFactor() || 1;
+    const w = Number(r?.[0]) * z, h = Number(r?.[1]) * z;
+    filmVP = w >= 100 && h >= 100 && w <= 10000 && h <= 10000 ? { w, h } : null;
+  } catch { filmVP = null; }
 }
 
 // Səhnədəki kliklər/yazılar gizli Kino pəncərəsinə ötürülür
 function forwardInput(ev) {
   if (!filmAlive() || !ev || typeof ev !== 'object') return;
   const wc = film.webContents;
-  const [w, h] = film.getContentSize();
+  const [w, h] = filmVP ? [filmVP.w, filmVP.h] : film.getContentSize();
   const mods = Array.isArray(ev.modifiers) ? ev.modifiers.filter((m) => MODS.has(m)).slice(0, 6) : [];
   const pos = () => {
     const x = Number(ev.x), y = Number(ev.y);
@@ -314,6 +450,8 @@ function forwardInput(ev) {
 function init() {
   const ses = session.defaultSession;
   setupFilmSession();
+  // Ekran miqyası/monitor dəyişəndə Kino yenə 16:9 və ekrana sığan qalsın
+  screen.on('display-metrics-changed', () => { if (filmAlive() && (filmParked || !film.isVisible())) fitFilm(); });
 
   // Yalnız lazım olan icazələr və yalnız öz səhifəmizə: kamera/mikrofon, ekran, tam ekran, kopyalama
   const ALLOWED = new Set(['media', 'display-capture', 'fullscreen', 'clipboard-sanitized-write']);
@@ -377,9 +515,10 @@ function init() {
   });
 
   // ---- Kino brauzeri IPC ----
-  ipcMain.handle('film-open', async (e, url) => {
+  ipcMain.handle('film-open', async (e, url, hd) => {
     if (!fromApp(e)) throw new Error('forbidden');
     if (typeof url !== 'string' || url.length > 4096 || !isWebUrl(url)) throw new Error('bad url');
+    if (typeof hd === 'boolean') { filmQ = hd ? 1080 : 900; if (!filmAlive() || !film.isVisible() || filmParked) fitFilm(); }
     await adblock.whenReady(5000); // ilk açılışda filtrlər hələ yüklənirsə, qısa gözlə
     ensureFilm().webContents.loadURL(url).catch(() => {}); // yükləmə xətası (məs. offline) — state ilə görünür
     sendFilmState();
@@ -407,12 +546,15 @@ function init() {
     if (!fromApp(e)) throw new Error('forbidden');
     if (typeof action !== 'string' || !MEDIA_ACTIONS.has(action)) throw new Error('bad action');
     if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value))) throw new Error('bad value');
-    const st = await filmMedia(action, value);
-    if (action !== 'get') setTimeout(async () => { // vəziyyət dərhal yenilənsin (1 san gözləmədən)
-      const s2 = await filmMedia('get');
-      lastMediaJson = JSON.stringify(s2);
-      if (win && !win.isDestroyed()) win.webContents.send('film-media', s2);
-    }, 250);
+    const st = publicMedia(await filmMedia(action, value));
+    if (action !== 'get') {
+      heal.movedAt = Date.now(); // istifadəçi idarə edir — ilişmə sayğacı sıfırdan
+      setTimeout(async () => { // vəziyyət dərhal yenilənsin (1 san gözləmədən)
+        const s2 = publicMedia(await filmMedia('get'));
+        lastMediaJson = JSON.stringify(s2);
+        if (win && !win.isDestroyed()) win.webContents.send('film-media', s2);
+      }, 250);
+    }
     return st;
   });
   ipcMain.handle('film-adblock', (e, on) => {

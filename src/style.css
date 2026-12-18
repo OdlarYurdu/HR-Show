@@ -665,3 +665,33 @@ body.idle .media-bar { transform: translate(-50%, 14px); }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important;
     transition-duration: .01ms !important; }
 }
+
+/* ==========================================================================
+   Film rejimi (ekran paylaşılır): yuxarı zolaq — ünvan + kameralar, aşağı zolaq — pleyer + dock.
+   Film arada qalan bütün yeri tutur, heç bir panel onun üstünü örtmür.
+   ========================================================================== */
+.room.screen-mode .theater { --strip: 98px; --band: 78px; }
+.room.screen-mode.bars-stack .theater { --band: 140px; }
+.room.screen-mode .stage #stageVideo { position: absolute; top: var(--strip); height: calc(100% - var(--strip) - var(--band)); }
+.room.screen-mode .stage-label { display: none; }
+
+.room.screen-mode .topbar { right: var(--cams-w, 0px); padding: 8px 12px 0; background: none; }
+.room.screen-mode .film-bar { top: 48px; left: 12px; width: calc(100% - var(--cams-w, 0px) - 24px); min-width: 0; }
+.room.screen-mode .cams { top: 8px; right: 12px; flex-direction: row; align-items: flex-start; gap: 8px; }
+.room.screen-mode .cams.collapsed { transform: translateY(calc(-100% - 16px)); }
+.room.screen-mode #remoteTile, .room.screen-mode #localTile { width: auto; height: calc(var(--strip) - 12px); aspect-ratio: 16 / 9; border-radius: 12px; }
+.room.screen-mode .resize-grip { display: none; }
+.room.screen-mode .tile-label { left: 6px; bottom: 5px; padding: 1px 7px; font-size: 11px; }
+.room.screen-mode .tile .avatar { width: 40px; height: 40px; font-size: 17px; }
+.room.screen-mode .tile .avatar.emoji { font-size: 24px; }
+
+/* Aşağı zolaq: en kifayət edirsə pleyer solda, dock sağda — bir sırada */
+.room.screen-mode .dock { bottom: 8px; }
+.room.bars-row .dock { left: auto; right: 12px; transform: none; }
+body.idle .room.bars-row .dock { transform: translateY(16px); }
+.room.bars-row .media-bar { left: 12px; right: calc(var(--dock-w, 560px) + 24px); width: auto; bottom: 13px; transform: none; }
+body.idle .room.bars-row .media-bar { transform: translateY(14px); }
+.room.bars-stack .media-bar { bottom: 80px; }
+
+.room.screen-mode .stage .toasts, .room.screen-mode .stage .quick-chat { bottom: calc(var(--band) + 12px); }
+.room.screen-mode .float { bottom: calc(var(--band) + 20px); }

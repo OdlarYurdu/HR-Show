@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob: mediastream:; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com; object-src 'none'; base-uri 'none'; form-action 'none'" />
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob: mediastream:; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com wss://relay.damus.io wss://nos.lol wss://relay.primal.net wss://nostr.mom wss://relay.snort.social wss://offchain.pub; object-src 'none'; base-uri 'none'; form-action 'none'" />
   <title>Watch Party</title>
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -407,6 +407,8 @@
   </div>
 
   <script src="vendor/peerjs.min.js"></script>
+  <script src="vendor/nostr-crypto.min.js"></script>
+  <script src="signal.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

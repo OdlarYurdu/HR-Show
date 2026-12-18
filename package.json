@@ -1,7 +1,7 @@
 {
   "name": "watchparty",
   "productName": "Watch Party",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "İki nəfərlik birlikdə film izləmə: ekran paylaşımı, çat, səs/video zəngi",
   "main": "main.js",
   "author": "Watch Party",
@@ -14,6 +14,7 @@
   "scripts": {
     "start": "electron .",
     "vendor": "node -e \"require('fs').copyFileSync(require.resolve('peerjs/dist/peerjs.min.js'),'src/vendor/peerjs.min.js')\"",
+    "vendor:nostr": "npm i --no-save @noble/curves@1.9.7 esbuild@0.28.2 && esbuild tools/nostr-crypto.entry.js --bundle --minify --format=iife --target=chrome120 --legal-comments=inline --outfile=src/vendor/nostr-crypto.min.js",
     "dist": "electron-builder --win nsis --x64 --publish never"
   },
   "devDependencies": {

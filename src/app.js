@@ -534,7 +534,11 @@ function backoff() {
 }
 
 function newPeer(id) {
-  const p = id ? new Peer(id, { debug: 0 }) : new Peer({ debug: 0 });
+  // signal.js: PeerJS serveri + ehtiyat Nostr relay-ləri birlikdə (biri çöksə, digəri işləyir)
+  const opts = { debug: 0, ...(window.WPSignal ? window.WPSignal.peerOptions() : {}) };
+  window.WPSignal?.setRoom(S.room);
+  // Qonaq da öz ID-sini özü seçir (ehtiyat kanalda serverdən ID almaq mümkün deyil)
+  const p = new Peer(id || `${ID_PREFIX}${S.room}-g${Math.random().toString(36).slice(2, 10).replace(/[^a-z0-9]/g, '') || 'x'}`, opts);
   p._opened = false;
   // Zəif Wi-Fi / IPv6 problemində WebSocket nə açılır, nə xəta verir — "ilişib qalmasın"
   p._openTimer = setTimeout(() => {
@@ -875,6 +879,11 @@ function onData(d) {
       if (!S.remoteScreen) return;
       setMedia({ ok: !!d.ok, t: Number(d.t), d: Number(d.d), paused: !!d.p });
       break;
+    case 'heal': // paylaşan tərəfdə video avtomatik bərpa olunur
+      if (!S.remoteScreen || !['reload', 'ok', 'fail'].includes(d.p)) return;
+      sys(d.p === 'reload' ? `🔄 Video ilişdi (${S.peerName} tərəfdə) — avtomatik yenilənir…`
+        : d.p === 'ok' ? '✅ Video bərpa olundu' : `⚠️ Video yenə də ilişir (${S.peerName} tərəfdə)`, d.p === 'fail' ? 'warn' : '');
+      break;
     case 'fmc': // partnyor filmi idarə edir
       if (typeof d.a === 'string') onPeerMediaCmd(d);
       break;
@@ -996,17 +1005,21 @@ function screenSdp(sdp) {
 
 // Ekran üçün aparat (GPU) kodlayıcısı: varsa H.264 seçilir — prosessoru yükləmir, keyfiyyət düşmür.
 // Yoxdursa VP8 (proqram) qalır. Əl ilə: localStorage 'wp-codec' = 'h264' | 'vp8'.
+// Kino keyfiyyəti: aparat kodlayıcısı 1080p-ni rahat çəkirsə 1920×1080, yoxsa 1600×900.
+// Əl ilə: localStorage 'wp-film-q' = '1080' | '900'.
 let preferH264 = false;
+let filmHD = false;
 (async () => {
+  const h264 = (width, height, bitrate) => navigator.mediaCapabilities.encodingInfo({
+    type: 'webrtc',
+    video: { contentType: 'video/H264;level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f', width, height, bitrate, framerate: 30 },
+  }).then((i) => !!(i.supported && i.powerEfficient)).catch(() => false);
+  const hw1080 = navigator.mediaCapabilities ? await h264(1920, 1080, 8_000_000) : false;
+  const q = localStorage.getItem('wp-film-q');
+  filmHD = q === '1080' || (q !== '900' && hw1080);
   const force = localStorage.getItem('wp-codec');
   if (force === 'h264' || force === 'vp8') { preferH264 = force === 'h264'; return; }
-  try {
-    const info = await navigator.mediaCapabilities.encodingInfo({
-      type: 'webrtc',
-      video: { contentType: 'video/H264;level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f', width: 1600, height: 900, bitrate: 5_000_000, framerate: 30 },
-    });
-    preferH264 = !!(info.supported && info.powerEfficient);
-  } catch {}
+  preferH264 = hw1080 || (navigator.mediaCapabilities ? await h264(1600, 900, 5_000_000) : false);
 })();
 // m=video sətrində H.264 (packetization-mode=1 əvvəl) birinci yerə keçir; cavab verən tərəf bu sıranı saxlayır
 function preferH264Sdp(sdp) {
@@ -1142,7 +1155,7 @@ async function tuneSenders(pc) {
     try {
       const p = sender.getParameters();
       if (!p.encodings?.length) continue;
-      p.encodings[0].maxBitrate = 6_000_000; // ~6 Mbps: 1080p film üçün kifayətdir
+      p.encodings[0].maxBitrate = S.filmShare && filmHD ? 8_000_000 : 6_000_000; // Kino 1080p: 8 Mbps, qalanı ~6 Mbps
       p.encodings[0].maxFramerate = 30;
       // "motion" işarəsi standartda kadr sürətini qoruyub ölçünü kəskin salır (144p-yə qədər).
       // Film üçün balans: əvvəl fps bir az düşür, ölçü daha gec və az kiçilir.
@@ -1169,7 +1182,8 @@ async function captureDisplay(wantAudio, fromPicker, film = false) {
     if (film) {
       // Kino brauzeri: sayt birbaşa tutulur, səs yalnız filmdən
       const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2 };
-      const stream = await navigator.mediaDevices.getDisplayMedia({ video: { width: { ideal: 1600 }, height: { ideal: 900 }, frameRate: { ideal: 30 } }, audio });
+      const [w, h] = filmHD ? [1920, 1080] : [1600, 900];
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: { width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: 30 } }, audio });
       setupShare(stream, true, true);
       return;
     }
@@ -1263,7 +1277,7 @@ async function startFilm(raw) {
   store.set('wp-film-url', url);
   el.filmForm.classList.add('busy');
   try {
-    await window.desktop.film.open(url);
+    await window.desktop.film.open(url, filmHD);
     await window.desktop.film.select();
     hideModal(el.picker);
     await captureDisplay(true, true, true);
@@ -1441,10 +1455,28 @@ function mediaVisible() {
   if (mediaLocal()) return filmCtl() || (!S.pinCam && S.film.open);
   return mediaRemote() && !S.pinCam;
 }
+// Film rejimində aşağı zolaq: pleyer paneli düymələrlə bir sıraya sığırsa — bir sıra, yoxsa iki sıra
+function layoutBars() {
+  const sm = el.room.classList.contains('screen-mode');
+  const th = el.theater;
+  const dockW = el.dock.offsetWidth || 560;
+  th.style.setProperty('--dock-w', `${dockW}px`);
+  th.style.setProperty('--cams-w', sm && !el.cams.classList.contains('collapsed') ? `${el.cams.offsetWidth + 24}px` : '0px');
+  const media = sm && !el.mediaBar.classList.contains('hidden');
+  const row = media && th.clientWidth - dockW - 36 >= 460;
+  el.room.classList.toggle('bars-row', row);
+  el.room.classList.toggle('bars-stack', media && !row);
+}
+let layoutRaf = 0;
+const queueLayout = () => { if (!layoutRaf) layoutRaf = requestAnimationFrame(() => { layoutRaf = 0; layoutBars(); }); };
+window.addEventListener('resize', queueLayout);
+if (window.ResizeObserver) { const ro = new ResizeObserver(queueLayout); ro.observe(el.theater); ro.observe(el.dock); ro.observe(el.cams); }
+
 function renderMedia() {
   const on = mediaVisible();
   el.mediaBar.classList.toggle('hidden', !on);
   el.stage.classList.toggle('has-media', on);
+  queueLayout();
   if (!on) return;
   const paused = M.st.paused;
   setIcon(el.mbPlay, paused ? 'play' : 'pause');
@@ -1524,6 +1556,19 @@ if (hasFilm) {
     if (!mediaLocal()) { if (M.st && !mediaRemote()) setMedia(null); return; }
     setMedia(st);
     send({ type: 'fm', ok: !!st?.ok, t: st?.t, d: st?.d, p: !!st?.paused });
+  });
+  // Video ilişəndə (YouTube "Something went wrong") Kino səhifəni özü yeniləyib eyni yerdən davam edir
+  window.desktop.film.onHeal?.((h) => {
+    const phase = h?.phase;
+    const at = Number(h?.t) > 1 ? ` (${fmtTime(Number(h.t))})` : '';
+    const text = phase === 'reload' ? `🔄 Video ilişdi — səhifə avtomatik yenilənir${at}…`
+      : phase === 'ok' ? `✅ Video bərpa olundu${at}`
+      : phase === 'fail' ? '⚠️ Video yenə də ilişir. Kino-da 🔄 düyməsi ilə səhifəni yeniləyin və ya başqa video seçin.'
+      : '';
+    if (!text) return;
+    sys(text, phase === 'fail' ? 'warn' : '');
+    if (phase !== 'ok') osd(phase === 'reload' ? '🔄 Bərpa olunur…' : '⚠️ Video ilişir');
+    if (S.admitted) send({ type: 'heal', p: phase, t: Number(h?.t) || 0 });
   });
 }
 
@@ -2167,6 +2212,8 @@ function render() {
   setSrc(el.stageVideo, big);
   const camStage = S.admitted && (!screen || pinned);
   el.stage.classList.toggle('cam-mode', camStage);
+  // Film rejimi: kameralar yuxarı zolaqda, pleyer + düymələr aşağıda bir sırada, film qalan hissəni doldurur
+  el.room.classList.toggle('screen-mode', !!screen && !pinned);
   el.stageAvatar.classList.toggle('hidden', !(camStage && !camLive));
   el.stageLabel.classList.toggle('hidden', !camStage);
   el.stageMicOff.classList.toggle('hidden', S.remoteMicOn);
@@ -2191,6 +2238,7 @@ function render() {
   ambientTick();
   if (!S.remoteScreen && !mediaLocal() && M.st) M.st = null;
   renderMedia();
+  layoutBars();
   tuneCamSender();
   el.localAvatar.classList.toggle('hidden', S.camOn);
   el.localMicOff.classList.toggle('hidden', micLive());
@@ -2257,6 +2305,11 @@ function setStatus(text, kind) {
   showRetryCountdown();
 }
 el.status.addEventListener('click', () => { if (S.retryAt) retryNow(); });
+// Status üzərinə gələndə: hansı siqnal yolları işləyir (PeerJS serveri / ehtiyat Nostr relay-ləri)
+window.WPSignal?.onStatus((st) => {
+  el.status.title = `Server: ${st.server ? '✓ PeerJS' : '✗ PeerJS'} · Ehtiyat: ${st.relays}/${st.total} relay`
+    + (!st.server && st.relays ? '\nPeerJS serveri cavab vermir — ehtiyat kanal işləyir.' : '');
+});
 
 // ---------- Səs səviyyələri ----------
 function applyVolumes() {
@@ -2383,6 +2436,7 @@ document.addEventListener('fullscreenchange', () => {
 function toggleCams() {
   const hidden = el.cams.classList.toggle('collapsed');
   el.camsToggle.setAttribute('aria-pressed', String(!hidden));
+  queueLayout();
 }
 
 function toggleSound() {

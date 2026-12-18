@@ -38,8 +38,13 @@ Kino brauzerində bu problem yoxdur:
   Siyahılar gündə bir dəfə avtomatik yenilənir və kompüterdə saxlanılır. Ünvan panelindəki 🛡️ nişanı bu səhifədə neçə sorğunun bloklandığını göstərir;
   sayt düzgün işləməsə, 🛡️-ə klik → söndürülür (səhifə yenilənir), yenə klik → açılır.
 - Yalnız **filmin səsi** gedir — sistem səsi, bildirişlər, partnyorun səsi qarışmır. Linux/macOS-da da səslə işləyir.
-- Görüntü 1600×900 / 30 fps; partnyorda keyfiyyət ilk 2-3 saniyədə qalxır.
-  Kompüterdə aparat (GPU) H.264 kodlayıcısı varsa, avtomatik o istifadə olunur — prosessor yüklənmir.
+- Görüntü **avtomatik 1080p**: kompüterdə aparat (GPU) H.264 kodlayıcısı varsa 1920×1080 / 30 fps (~8 Mbps), yoxdursa 1600×900 (~6 Mbps) —
+  prosessor yüklənmir. Partnyorda keyfiyyət ilk 2-3 saniyədə qalxır. (DevTools: `localStorage['wp-film-q'] = '900'` / `'1080'` ilə əl ilə seçmək olar.)
+- **Ekran miqyası (125–250%) düzgün işləyir**: saytdakı video tam ekrana keçəndə səhifənin ölçüsü dəyişsə də, siçan həmişə düz yerə düşür
+  (məs. YouTube-da tam ekrandan çıxış düyməsi). Kino pəncərəsi ekrana sığan 16:9 ölçüdə yaradılır.
+- 🔄 **Video ilişəndə özü bərpa olunur**: YouTube bəzən bir müddət sonra *"Something went wrong. Refresh or try again later"* deyib dayanır
+  (reklam bloklayıcı söndürülsə də). Kino bunu (və ya 30 san-dən uzun ilişməni) aşkarlayır, səhifəni özü yeniləyir və filmi
+  **ilişdiyi saniyədən** davam etdirir — hər iki tərəfə çatda bildiriş gəlir. Sonsuz dövr olmasın deyə 10 dəqiqədə ən çox 3 dəfə.
 - Kino ayrıca, təcrid olunmuş sessiyadır: sayt kamera/mikrofon/ekran ala bilməz, yükləmə və popup bloklanır, tətbiqin API-sinə çıxışı yoxdur.
   Sayta bir dəfə daxil olsan (YouTube və s.), giriş növbəti dəfə yadda qalır.
 
@@ -52,8 +57,10 @@ Kino brauzerində film oynayanda səhnənin altında **pleyer paneli** çıxır 
 - Saytın öz pleyeri iframe-in içində olsa da (əksər film saytları) işləyir; səhifədəki ən böyük video tapılır.
 
 ### 📹 Kamera və "yer dəyiş"
-- Paylaşım zamanı film səhnədə, partnyorun kamerası sağ üstdə. **Kameranın üzərinə klik et** (və ya `P`) — kamera böyük ekrana, film kiçik pəncərəyə keçir. Yenə klik → geri.
-- Kamera pəncərəsini **sol aşağı küncündən dartıb böyüt/kiçilt** — ölçü yadda qalır.
+- Film gedəndə ekran **maksimum filmə** verilir: yuxarıda nazik zolaq (ünvan paneli + iki kamera yan-yana), aşağıda bir sırada
+  pleyer paneli və düymələr, qalan hər şey filmdir. `K` ilə kameraları gizlətmək olar.
+- **Kameranın üzərinə klik et** (və ya `P`) — kamera böyük ekrana, film kiçik pəncərəyə keçir. Yenə klik → geri.
+  Bu rejimdə kamera pəncərəsini **sol aşağı küncündən dartıb böyüt/kiçilt** — ölçü yadda qalır.
 - Kamera 720p/30 fps tutulur: heç nə paylaşılmayanda (və ya partnyor sənin kamerani böyüdəndə) ~2 Mbps tam keyfiyyət,
   film gedəndə isə filmə yer açmaq üçün avtomatik 360p/20 fps-ə endirilir.
 
@@ -89,7 +96,7 @@ Kino brauzerində film oynayanda səhnənin altında **pleyer paneli** çıxır 
 
 ### 🎨 Görünüş
 - **Mövzular** (yuxarıdakı 🎚️ düyməsi): Kino (qırmızı), Gecə (mavi), AMOLED (tam qara), Bənövşə.
-- **Ambient işıq** — filmin rəngləri ekranın boş kənarlarına yumşaq işıq kimi yayılır (çat açıq olanda və ya film ekrana tam sığmayanda gözəl görünür).
+- **Ambient işıq** — filmin rəngləri ekranın boş kənarlarına yumşaq işıq kimi yayılır (çat açıq olanda və ya film ekrana tam sığmayanda gözəl görünür). Standart olaraq bağlıdır — zəif kompüterdə filmi yavaşlada bilər.
 - **Avatar** — lobby-də adın yanındakı dairəyə klik: emoji + rəng seç; partnyor da onu görür.
 - **Son otaqlar** — lobby-də son 5 otaq partnyorun adı ilə; bir kliklə qoşul (qəbul edilmiş cihaz təsdiq gözləmir).
 - **Kino əlfəcinləri** — ünvan panelindəki ⭐ ilə saytı yadda saxla; seçicidə əlfəcinlər və son açılan səhifələr görünür.
@@ -103,7 +110,7 @@ Kino brauzerində film oynayanda səhnənin altında **pleyer paneli** çıxır 
 - 💬 düyməsində oxunmamış mesaj sayı.
 
 ### 📉 Partnyor filmi bulanıq (144p kimi) görürsə
-- **Kino brauzerini işlət.** Brauzer pəncərəsini kiçik açıb paylaşanda partnyor o kiçik pəncərəni böyüdülmüş görür, sayt da (YouTube və s.) kiçik pleyer üçün keyfiyyəti özü aşağı salır. Kino həmişə 1600×900 ölçüsündə işləyir.
+- **Kino brauzerini işlət.** Brauzer pəncərəsini kiçik açıb paylaşanda partnyor o kiçik pəncərəni böyüdülmüş görür, sayt da (YouTube və s.) kiçik pleyer üçün keyfiyyəti özü aşağı salır. Kino 1080p (və ya 900p) ölçüsündə işləyir.
 - Yuxarı sağdakı **ping düyməsinə** klik et: *Göndərilir/Qəbul edilir* (ölçü, fps), *Kodek* (aparat/proqram) və *Məhdudiyyət* görünür:
   - **Prosessor** — kompüter kodlamağa çatdırmır: ağır proqramları bağla, noutbuku elektrikə qoş;
   - **İnternet sürəti** — 5 GHz Wi-Fi və ya kabel, başqa yükləmələri dayandır.
@@ -123,10 +130,16 @@ Kino brauzerində film oynayanda səhnənin altında **pleyer paneli** çıxır 
 ```
  Sən (Watch Party.exe) ◄──── WebRTC P2P: ekran, səs, kamera, çat ────► Partner
           │                                                            │
-          └──────────── PeerJS signaling (0.peerjs.com) ───────────────┘
-                     yalnız "tanışlıq" üçün — video oradan keçmir
+          ├──────────── PeerJS signaling (0.peerjs.com) ───────────────┤
+          └──── ehtiyat: Nostr relay-ləri (6 ədəd, şifrələnmiş) ─────────┘
+                yalnız "tanışlıq" üçün — video oradan keçmir
 ```
 
+- **Server çöksə də qoşulursunuz.** Hər "tanışlıq" mesajı eyni anda iki yoldan gedir: PeerJS-in pulsuz serveri və pulsuz, dünyada
+  paylanmış **Nostr relay-ləri** (damus, nos.lol, primal, nostr.mom, snort, offchain). Hansı birinci çatırsa, o işlənir, təkrar atılır.
+  PeerJS serveri çöksə və ya şəbəkən onu bloklasa, bağlantı ehtiyat yolla adi kimi qurulur (~3 san). Nostr mesajları otaq kodundan
+  alınan açarla **AES-GCM şifrələnir** — relay-lər məzmunu görmür. Statusun üzərinə gələndə hansı yolların işlədiyi görünür.
+  Köhnə versiya (≤1.4) ilə də qoşulur (ortaq yol PeerJS serveridir).
 - Otaq kodu → `wparty-v1-<kod>` ID-si. İlk gələn bu ID-ni tutur (**host**), ikinci gələn ona qoşulur (**qonaq**).
   Üçüncü şəxs "otaq doludur" mesajı alır. Host çıxsa, qonaq avtomatik host olur və partnyor geri qayıdanda yenidən qoşulur.
 - Server 10 san ərzində cavab verməsə (məs. 5 GHz Wi-Fi-da bağlantı "asılı" qalanda), əlaqə kəsilib yenidən qurulur — əvvəl bu, səhv vermədən sonsuz gözləyə bilirdi.
@@ -149,12 +162,13 @@ Kino brauzerində film oynayanda səhnənin altında **pleyer paneli** çıxır 
 | İcazələr | Yalnız kamera/mikrofon, ekran, tam ekran, kopyalama — və yalnız tətbiqin öz səhifəsinə |
 | Kino brauzeri | Ayrı sessiya (`persist:film`), `sandbox`, Node/API yoxdur; yalnız `http(s)`; kamera/mikrofon/ekran/yükləmə/popup bloklanır; siçan/klaviatura ötürülməsi main-də yoxlanılır (tip, koordinat, limit); reklam/izləyici sorğuları uBO filtrləri ilə bloklanır; partnyor yalnız pleyer əmrləri (oynat/dayandır/irəli-geri) göndərə bilər, main-də yoxlanılır |
 | Electron fuses | `RunAsNode`, `NODE_OPTIONS`, `--inspect` söndürülüb; ASAR bütövlüyü yoxlanılır, tətbiq yalnız ASAR-dan yüklənir |
+| Ehtiyat siqnal kanalı | Nostr hadisələri otaq kodundan törədilən açarla AES-GCM şifrələnir, hər sessiya üçün yeni birdəfəlik açar; köhnə/təkrar hadisələr və başqa otaqlar atılır; yalnız "ephemeral" növ (relay-lər saxlamır) |
 | CI | Action-lar commit SHA ilə bərkidilib, build job-u yalnız oxuma icazəsi ilə işləyir, PeerJS faylının hash-i npm paketi ilə yoxlanılır |
 
 **Bilinməli məhdudiyyətlər**
 - P2P bağlantıda partnyor sənin **IP ünvanını** görə bilər (bütün P2P zəng tətbiqlərində belədir).
 - Kodu bilən biri sizdən **əvvəl** otağı açarsa, qoşulanda partnyorunun adını yox, onun adını görəcəksən — tanımırsansa **Rədd et**.
-- PeerJS-in pulsuz serverləri (signaling + TURN) ictimaidir; yüklənmə olanda gecikə bilər. Relay (TURN) bağlantısında keyfiyyət aşağı ola bilər.
+- PeerJS-in pulsuz serverləri (signaling + TURN) ictimaidir; yüklənmə olanda gecikə bilər. Siqnal üçün Nostr ehtiyatı var, amma TURN (relay) üçün yoxdur — relay bağlantısında keyfiyyət aşağı ola bilər.
 
 ## 🛠️ Mənbədən işə salmaq / build
 
@@ -165,8 +179,8 @@ npm run dist         # dist/WatchParty-Setup-<versiya>.exe (Windows-da və ya wi
 ```
 
 ### Yeni versiya buraxmaq
-1. `package.json`-da `version`-u artır (məs. `1.4.0`), commit və push et.
-2. GitHub-da **Releases → Draft a new release** → yeni tag yaz (`v1.4.0`) → **Publish release**.
+1. `package.json`-da `version`-u artır (məs. `1.5.0`), commit və push et.
+2. GitHub-da **Releases → Draft a new release** → yeni tag yaz (`v1.5.0`) → **Publish release**.
 3. GitHub Actions Windows-da `.exe`-ni build edib həmin Release-ə avtomatik əlavə edir (~5-10 dəq,
    `.github/workflows/build.yml`).
 
@@ -186,7 +200,9 @@ Beləliklə partnyor telefondan və ya Linux/macOS-dan da qoşula bilər (telefo
 | `film-guard.js` | Kino brauzerinin preload-u: saytdan "gizli pəncərə" siqnallarını gizlədir (API açmır) |
 | `src/app.js` | Otaq məntiqi, təsdiq, WebRTC zəngləri, ekran paylaşımı, birgə pleyer, çat, reaksiyalar/effektlər, mövzular, keyfiyyət, qısayollar |
 | `src/index.html`, `src/style.css` | UI (4 mövzu) |
+| `src/signal.js` | Ehtiyat siqnal kanalı: PeerJS üçün "server" — PeerJS serveri + Nostr relay-ləri birlikdə |
 | `src/vendor/peerjs.min.js` | PeerJS 1.5.5 (MIT) |
+| `src/vendor/nostr-crypto.min.js` | Nostr imzası üçün `@noble/curves` + `@noble/hashes` (MIT); mənbə `tools/nostr-crypto.entry.js`, `npm run vendor:nostr` |
 | `build/icon.*` | Tətbiq ikonu |
 | `docs/*.jpg` | README şəkilləri |
 | `.github/workflows/build.yml` | Windows `.exe` build + Release |
