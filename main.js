@@ -114,7 +114,7 @@ function filmState() {
     back: wc.navigationHistory.canGoBack(),
     forward: wc.navigationHistory.canGoForward(),
     loading: wc.isLoading(),
-    visible: film.isVisible(),
+    visible: film.isVisible() && !filmParked,
     adblock: adblock.state(),
   };
 }
@@ -122,8 +122,40 @@ function sendFilmState() {
   if (win && !win.isDestroyed()) win.webContents.send('film-state', filmState());
 }
 
+// "Ayrıca pəncərə" bir dəfə göstəriləndən sonra hide() edilsə, başqa sayta keçəndə Chromium yeni
+// səhifəni çəkmir (paylaşım donur). Ona görə gizlətmək = ekranın kənarına çıxarmaq (görünən qalır).
+let filmParked = false;
+let filmBounds = null;
+function parkFilm() {
+  if (!filmAlive() || !film.isVisible() || filmParked) return;
+  filmBounds = film.getBounds();
+  film.setFocusable(false);
+  film.setSkipTaskbar(true);
+  film.setPosition(-32000, -32000);
+  filmParked = true;
+  sendFilmState();
+}
+function showFilm() {
+  if (!filmAlive()) return;
+  if (filmParked) {
+    film.setFocusable(true);
+    film.setSkipTaskbar(false);
+    if (filmBounds) film.setBounds(filmBounds);
+    filmParked = false;
+  } else if (!film.isVisible() && win && !win.isDestroyed()) {
+    // ilk dəfə: əsas pəncərənin ortasında
+    const b = win.getBounds(), f = film.getBounds();
+    film.setPosition(Math.round(b.x + (b.width - f.width) / 2), Math.round(b.y + (b.height - f.height) / 2));
+  }
+  film.show();
+  film.focus();
+  sendFilmState();
+}
+
 function ensureFilm() {
   if (filmAlive()) return film;
+  filmParked = false;
+  filmBounds = null;
   film = new BrowserWindow({
     ...FILM_SIZE,
     useContentSize: true,
@@ -154,15 +186,97 @@ function ensureFilm() {
     wc.on(ev, sendFilmState);
   }
   wc.on('did-navigate', adblock.resetCount); // yeni səhifə — bloklanan sayğacı sıfırdan
+  // İstifadəçi ayrıca pəncərəni kiçiltsə — kiçiltmə yerinə kənara çıxar (paylaşım donmasın)
+  film.on('minimize', () => { if (!filmAlive()) return; film.restore(); parkFilm(); });
   film.on('show', sendFilmState);
   film.on('hide', sendFilmState);
   // Pəncərəni bağlamaq = Kino-nu bağlamaq (paylaşım da dayanır)
-  film.on('closed', () => { film = null; sendFilmState(); });
+  film.on('closed', () => { film = null; stopMediaPoll(); sendFilmState(); });
+  wc.on('did-navigate', () => { mediaFrame = null; });
+  startMediaPoll();
   return film;
 }
 
 const KEY_RE = /^[\x20-\x7e\u00a0-\uffff]{1,24}$/;
 const MODS = new Set(['shift', 'control', 'ctrl', 'alt', 'meta', 'cmd', 'command', 'leftbuttondown', 'rightbuttondown', 'middlebuttondown']);
+// ---------------------------------------------------------------------------
+// Kino pleyeri: saytdakı əsas videonu (ən böyük, iframe-lər daxil) birbaşa idarə etmək.
+// Partnyor da bunu işlədir — ona klaviatura/siçan yox, yalnız oynat/dayandır/irəli-geri verilir.
+// ---------------------------------------------------------------------------
+const MEDIA_ACTIONS = new Set(['get', 'toggle', 'play', 'pause', 'seek', 'seekTo']);
+// Kod sabitdir; yalnız rəqəm (dəyər) yoxlanılaraq daxil edilir. Nəticə main-də yenidən yoxlanılır.
+const mediaScript = (action, value) => `(() => {
+  const vids = [...document.querySelectorAll('video')];
+  if (!vids.length) {
+    const walk = (root, depth) => { if (depth > 4) return; for (const n of root.querySelectorAll('*')) if (n.shadowRoot) { vids.push(...n.shadowRoot.querySelectorAll('video')); walk(n.shadowRoot, depth + 1); } };
+    try { walk(document, 0); } catch {}
+  }
+  let v = null, best = 0;
+  for (const x of vids) {
+    const r = x.getBoundingClientRect();
+    const a = Math.max(0, r.width) * Math.max(0, r.height);
+    if (a > best && (x.readyState > 0 || x.duration > 0)) { best = a; v = x; }
+  }
+  if (!v) return null;
+  const act = ${JSON.stringify(action)}, val = ${Number(value) || 0};
+  try {
+    if (act === 'toggle') { if (v.paused) v.play().catch(() => {}); else v.pause(); }
+    else if (act === 'play') v.play().catch(() => {});
+    else if (act === 'pause') v.pause();
+    else if (act === 'seek' && isFinite(v.duration)) v.currentTime = Math.min(Math.max(0, v.currentTime + val), v.duration - 0.5);
+    else if (act === 'seekTo' && isFinite(v.duration)) v.currentTime = Math.min(Math.max(0, val), v.duration - 0.5);
+  } catch {}
+  return { area: best, t: v.currentTime, d: v.duration, paused: act === 'toggle' ? !v.paused : v.paused, ended: v.ended };
+})()`;
+
+let mediaFrame = null; // son tapılan pleyer çərçivəsi (hər saniyə bütün iframe-ləri gəzməmək üçün)
+const num = (x) => (Number.isFinite(x) ? x : null);
+function cleanMedia(r) {
+  if (!r || typeof r !== 'object') return null;
+  const t = num(r.t), d = num(r.d);
+  if (t === null) return null;
+  return { t: Math.max(0, t), d: d !== null && d > 0 && d < 1e7 ? d : null, paused: !!r.paused, ended: !!r.ended };
+}
+async function runMedia(frame, action, value) {
+  try { return await frame.executeJavaScript(mediaScript(action, value), true); } catch { return null; }
+}
+async function filmMedia(action, value = 0) {
+  if (!filmAlive() || !MEDIA_ACTIONS.has(action)) return { ok: false };
+  const v = Math.max(-1e6, Math.min(1e6, Number(value) || 0));
+  let frame = mediaFrame && !mediaFrame.isDestroyed?.() && mediaFrame.detached !== true ? mediaFrame : null;
+  if (!frame || action === 'get') {
+    // Ən böyük videosu olan çərçivəni tap (YouTube: əsas səhifə; film saytları: çox vaxt iframe)
+    const frames = film.webContents.mainFrame.framesInSubtree;
+    const res = await Promise.all(frames.map(async (f) => [f, await runMedia(f, 'get', 0)]));
+    let best = null;
+    for (const [f, r] of res) if (r && num(r.area) && (!best || r.area > best[1].area)) best = [f, r];
+    mediaFrame = best ? best[0] : null;
+    frame = mediaFrame;
+    if (action === 'get') return best ? { ok: true, ...cleanMedia(best[1]) } : { ok: false };
+  }
+  if (!frame) return { ok: false };
+  const r = cleanMedia(await runMedia(frame, action, v));
+  return r ? { ok: true, ...r } : { ok: false };
+}
+let mediaTimer = null;
+let lastMediaJson = '';
+function startMediaPoll() {
+  if (mediaTimer) return;
+  mediaTimer = setInterval(async () => {
+    if (!filmAlive()) { stopMediaPoll(); return; }
+    const st = await filmMedia('get');
+    const j = JSON.stringify(st);
+    if (j !== lastMediaJson && win && !win.isDestroyed()) { lastMediaJson = j; win.webContents.send('film-media', st); }
+  }, 1000);
+}
+function stopMediaPoll() {
+  clearInterval(mediaTimer);
+  mediaTimer = null;
+  mediaFrame = null;
+  lastMediaJson = '';
+  if (win && !win.isDestroyed()) win.webContents.send('film-media', { ok: false });
+}
+
 // Səhnədəki kliklər/yazılar gizli Kino pəncərəsinə ötürülür
 function forwardInput(ev) {
   if (!filmAlive() || !ev || typeof ev !== 'object') return;
@@ -279,8 +393,8 @@ function init() {
     else if (action === 'forward' && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
     else if (action === 'reload') wc.reload();
     else if (action === 'stop') wc.stop();
-    else if (action === 'show') { film.show(); film.focus(); }
-    else if (action === 'hide') film.hide();
+    else if (action === 'show') showFilm();
+    else if (action === 'hide') parkFilm();
     else if (action === 'close') film.destroy();
     return true;
   });
@@ -288,6 +402,18 @@ function init() {
     if (!fromApp(e)) throw new Error('forbidden');
     if (!filmAlive()) throw new Error('no film');
     pendingSource = { film: true, t: Date.now() };
+  });
+  ipcMain.handle('film-media', async (e, action, value) => {
+    if (!fromApp(e)) throw new Error('forbidden');
+    if (typeof action !== 'string' || !MEDIA_ACTIONS.has(action)) throw new Error('bad action');
+    if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value))) throw new Error('bad value');
+    const st = await filmMedia(action, value);
+    if (action !== 'get') setTimeout(async () => { // vəziyyət dərhal yenilənsin (1 san gözləmədən)
+      const s2 = await filmMedia('get');
+      lastMediaJson = JSON.stringify(s2);
+      if (win && !win.isDestroyed()) win.webContents.send('film-media', s2);
+    }, 250);
+    return st;
   });
   ipcMain.handle('film-adblock', (e, on) => {
     if (!fromApp(e)) throw new Error('forbidden');

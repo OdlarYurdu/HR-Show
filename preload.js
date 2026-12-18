@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld('desktop', {
     select: () => ipcRenderer.invoke('film-select'),
     state: () => ipcRenderer.invoke('film-state'),
     adblock: (on) => ipcRenderer.invoke('film-adblock', on === true),
+    media: (action, value) => ipcRenderer.invoke('film-media', String(action), value === undefined ? undefined : Number(value)),
+    onMedia: (cb) => { ipcRenderer.on('film-media', (_e, s) => cb(s)); },
     input: (ev) => ipcRenderer.send('film-input', ev),
     onState: (cb) => { ipcRenderer.on('film-state', (_e, s) => cb(s)); },
   },

@@ -43,6 +43,14 @@ Kino brauzerində bu problem yoxdur:
 - Kino ayrıca, təcrid olunmuş sessiyadır: sayt kamera/mikrofon/ekran ala bilməz, yükləmə və popup bloklanır, tətbiqin API-sinə çıxışı yoxdur.
   Sayta bir dəfə daxil olsan (YouTube və s.), giriş növbəti dəfə yadda qalır.
 
+### ⏯️ Filmi birlikdə idarə edin
+Kino brauzerində film oynayanda səhnənin altında **pleyer paneli** çıxır — **hər iki tərəfdə**:
+- ▶/⏸, **10 san geri/irəli**, zaman xətti (istədiyin yerə klik), keçən/ümumi vaxt.
+- Partnyor da idarə edə bilər: onun əmri paylaşanın Kino-sundakı filmə çatır. Kim basdısa, ekranın ortasında görünür (məs. `⏸ · Stark`).
+  Partnyora yalnız bu düymələr verilir — sənin klaviaturan/siçanın və ya sayta başqa giriş verilmir.
+- **3·2·1** (film dayanıqkən) — hər iki ekranda geri sayım, sonra film özü başlayır. "Popkornu götür 🍿".
+- Saytın öz pleyeri iframe-in içində olsa da (əksər film saytları) işləyir; səhifədəki ən böyük video tapılır.
+
 ### 📹 Kamera və "yer dəyiş"
 - Paylaşım zamanı film səhnədə, partnyorun kamerası sağ üstdə. **Kameranın üzərinə klik et** (və ya `P`) — kamera böyük ekrana, film kiçik pəncərəyə keçir. Yenə klik → geri.
 - Kamera pəncərəsini **sol aşağı küncündən dartıb böyüt/kiçilt** — ölçü yadda qalır.
@@ -57,9 +65,14 @@ Kino brauzerində bu problem yoxdur:
 | `V` | Kamera aç/bağla |
 | `S` | Ekranı paylaş / dayandır |
 | `C` | Çat |
-| `F` (və ya səhnəyə iki klik) | Tam ekran |
+| `Space` | Film: oynat / dayandır (hər iki tərəf) |
+| `←` / `→` | Film: 10 san geri / irəli |
+| `F` (və ya filmə iki klik) | Tam ekran |
+| `Enter` | Film üstündə tez mesaj yaz (çatı açmadan) |
 | `R` | Reaksiya paneli |
 | `1`–`8` (yuxarı sıra və ya Numpad) | Reaksiya göndər: 😂 ❤️ 😮 😢 👏 🔥 🍿 😱 |
+| `9` / `0` | 🎉 Konfeti / 💕 Ürək yağışı — tam ekran |
+| `D` | Partnyoru "dürt" 👉 (ekranı silkələnir) |
 | `P` | Partnyorun kamerası ⇄ film (yer dəyiş) |
 | `K` | Kamera pəncərələrini gizlət/göstər |
 | `N` | Səs bildirişlərini aç/bağla |
@@ -67,12 +80,27 @@ Kino brauzerində bu problem yoxdur:
 
 > Kino brauzerində səhnəyə klik etmisənsə, düymələr filmə gedir (⌨️ Filmdə). Qısayollar üçün əvvəl kənara klik et.
 
+### 💬 Ünsiyyət
+- **Film üstündə çat** — çat bağlı olanda mesajlar filmin üzərində baloncuq kimi çıxır (avatarla); `Enter` ilə çatı açmadan cavab yaz.
+- **"Yazır…"** göstəricisi və **✓ / ✓✓** (partnyor mesajı gördü).
+- **Emoji seçici** — çatda 😊 düyməsi; emoji kursorun yerinə əlavə olunur.
+- **Böyük reaksiyalar** — reaksiya panelində 🎉 Konfeti, 💕 Ürək yağışı, 🎆 Fişəng (bütün ekranda), 👉 Dürt.
+- **Kameraya iki klik** → partnyora 💗 göndərir.
+
+### 🎨 Görünüş
+- **Mövzular** (yuxarıdakı 🎚️ düyməsi): Kino (qırmızı), Gecə (mavi), AMOLED (tam qara), Bənövşə.
+- **Ambient işıq** — filmin rəngləri ekranın boş kənarlarına yumşaq işıq kimi yayılır (çat açıq olanda və ya film ekrana tam sığmayanda gözəl görünür).
+- **Avatar** — lobby-də adın yanındakı dairəyə klik: emoji + rəng seç; partnyor da onu görür.
+- **Son otaqlar** — lobby-də son 5 otaq partnyorun adı ilə; bir kliklə qoşul (qəbul edilmiş cihaz təsdiq gözləmir).
+- **Kino əlfəcinləri** — ünvan panelindəki ⭐ ilə saytı yadda saxla; seçicidə əlfəcinlər və son açılan səhifələr görünür.
+  Bütün bu ayarlar yalnız sənin kompüterində saxlanılır.
+
 ### Digər imkanlar
 - **Reaksiyalar** — emoji hər iki ekranda film üzərində uçur.
 - **Bağlantı keyfiyyəti** — yuxarı sağda ping və siqnal çubuqları; kliklə: birbaşa/relay, görüntü ölçüsü, fps, bitrate, paket itkisi.
 - **Səs bildirişləri** — partnyor qoşulanda/çıxanda, mesaj gələndə və qapını "döyəndə" (🔔 ilə söndürülür).
 - **Səs səviyyəsi** (🔊) — filmin və partnyorun səsi ayrıca, yalnız sənin tərəfində.
-- Çat bağlı olanda yeni mesaj **bildiriş** kimi görünür, 💬 düyməsində oxunmamış sayı.
+- 💬 düyməsində oxunmamış mesaj sayı.
 
 ### 📉 Partnyor filmi bulanıq (144p kimi) görürsə
 - **Kino brauzerini işlət.** Brauzer pəncərəsini kiçik açıb paylaşanda partnyor o kiçik pəncərəni böyüdülmüş görür, sayt da (YouTube və s.) kiçik pleyer üçün keyfiyyəti özü aşağı salır. Kino həmişə 1600×900 ölçüsündə işləyir.
@@ -115,11 +143,11 @@ Kino brauzerində bu problem yoxdur:
 |---|---|
 | Otağa yad girişi | Qonaq **otaq sahibinin təsdiqi** olmadan heç bir kamera/mikrofon/ekran almır; qəbul ediləndən sonra 128-bit token yadda saxlanılır |
 | Kodun təxmin edilməsi | Kod `crypto.getRandomValues` ilə 12 simvol (~59 bit); əl ilə yazılan kod ən azı 8 simvol olmalıdır |
-| Spam / flood | Saniyədə 40 mesaj limiti, reaksiya limiti, çat tarixçəsi 300 mesajla məhdud |
+| Spam / flood | Saniyədə 40 mesaj limiti, reaksiya/effekt/dürt limitləri, partnyorun pleyer əmrləri saniyədə 8, çat tarixçəsi 300 mesajla məhdud |
 | Electron | `contextIsolation`, `sandbox`, Node API yoxdur, sərt CSP, DevTools quraşdırılmış versiyada bağlı, naviqasiya/yönləndirmə/webview/yeni pəncərə bloklanır |
 | IPC | Yalnız öz səhifəmizdən gələn sorğular; ekran yalnız seçicidə göstərilən mənbədən, seçimdən 15 san ərzində, bir dəfə tutulur |
 | İcazələr | Yalnız kamera/mikrofon, ekran, tam ekran, kopyalama — və yalnız tətbiqin öz səhifəsinə |
-| Kino brauzeri | Ayrı sessiya (`persist:film`), `sandbox`, Node/API yoxdur; yalnız `http(s)`; kamera/mikrofon/ekran/yükləmə/popup bloklanır; siçan/klaviatura ötürülməsi main-də yoxlanılır (tip, koordinat, limit); reklam/izləyici sorğuları uBO filtrləri ilə bloklanır |
+| Kino brauzeri | Ayrı sessiya (`persist:film`), `sandbox`, Node/API yoxdur; yalnız `http(s)`; kamera/mikrofon/ekran/yükləmə/popup bloklanır; siçan/klaviatura ötürülməsi main-də yoxlanılır (tip, koordinat, limit); reklam/izləyici sorğuları uBO filtrləri ilə bloklanır; partnyor yalnız pleyer əmrləri (oynat/dayandır/irəli-geri) göndərə bilər, main-də yoxlanılır |
 | Electron fuses | `RunAsNode`, `NODE_OPTIONS`, `--inspect` söndürülüb; ASAR bütövlüyü yoxlanılır, tətbiq yalnız ASAR-dan yüklənir |
 | CI | Action-lar commit SHA ilə bərkidilib, build job-u yalnız oxuma icazəsi ilə işləyir, PeerJS faylının hash-i npm paketi ilə yoxlanılır |
 
@@ -137,8 +165,8 @@ npm run dist         # dist/WatchParty-Setup-<versiya>.exe (Windows-da və ya wi
 ```
 
 ### Yeni versiya buraxmaq
-1. `package.json`-da `version`-u artır (məs. `1.3.0`), commit və push et.
-2. GitHub-da **Releases → Draft a new release** → yeni tag yaz (`v1.3.0`) → **Publish release**.
+1. `package.json`-da `version`-u artır (məs. `1.4.0`), commit və push et.
+2. GitHub-da **Releases → Draft a new release** → yeni tag yaz (`v1.4.0`) → **Publish release**.
 3. GitHub Actions Windows-da `.exe`-ni build edib həmin Release-ə avtomatik əlavə edir (~5-10 dəq,
    `.github/workflows/build.yml`).
 
@@ -153,11 +181,11 @@ Beləliklə partnyor telefondan və ya Linux/macOS-dan da qoşula bilər (telefo
 | Fayl | Rolu |
 |---|---|
 | `main.js` | Electron main: pəncərə, icazələr, ekran seçicisi, Kino brauzeri, `setDisplayMediaRequestHandler` (sistem səsi / tab səsi), IPC yoxlaması |
-| `preload.js` | Renderer-ə yalnız ekran seçicisi və Kino idarəsi API-sini açır |
+| `preload.js` | Renderer-ə yalnız ekran seçicisi və Kino idarəsi (naviqasiya, pleyer) API-sini açır |
 | `adblock.js` | Kino üçün reklam bloklayıcı: filtr siyahılarını yükləyir/saxlayır, aç/söndür, bloklanan sayğac (`@ghostery/adblocker-electron`, MPL-2.0) |
 | `film-guard.js` | Kino brauzerinin preload-u: saytdan "gizli pəncərə" siqnallarını gizlədir (API açmır) |
-| `src/app.js` | Otaq məntiqi, təsdiq, WebRTC zəngləri, ekran paylaşımı, çat, reaksiyalar, keyfiyyət, qısayollar |
-| `src/index.html`, `src/style.css` | UI (kinoteatr teması) |
+| `src/app.js` | Otaq məntiqi, təsdiq, WebRTC zəngləri, ekran paylaşımı, birgə pleyer, çat, reaksiyalar/effektlər, mövzular, keyfiyyət, qısayollar |
+| `src/index.html`, `src/style.css` | UI (4 mövzu) |
 | `src/vendor/peerjs.min.js` | PeerJS 1.5.5 (MIT) |
 | `build/icon.*` | Tətbiq ikonu |
 | `docs/*.jpg` | README şəkilləri |

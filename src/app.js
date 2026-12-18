@@ -83,6 +83,222 @@ const tokenKey = () => `wp-token:${S.room}`;
 const getToken = () => { const t = store.get(tokenKey()); return /^[a-f0-9]{32}$/.test(t || '') ? t : null; };
 const setToken = (t) => store.set(tokenKey(), t);
 
+// =====================================================================
+// Görünüş: mövzu, avatar, son otaqlar, Kino əlfəcinləri (hamısı yalnız bu kompüterdə saxlanır)
+// =====================================================================
+const readJson = (k, d) => { try { const v = JSON.parse(store.get(k) || 'null'); return v ?? d; } catch { return d; } };
+const writeJson = (k, v) => store.set(k, JSON.stringify(v));
+
+// ---------- Mövzu ----------
+const THEMES = [
+  { id: 'cinema', name: 'Kino', sw: '#d9363e', bg: 'linear-gradient(135deg, #1a0d10, #0b0b10)' },
+  { id: 'night', name: 'Gecə', sw: '#3b82f6', bg: 'linear-gradient(135deg, #0d1730, #0a0e18)' },
+  { id: 'amoled', name: 'AMOLED', sw: '#e11d48', bg: '#000' },
+  { id: 'violet', name: 'Bənövşə', sw: '#8b5cf6', bg: 'linear-gradient(135deg, #24133f, #0e0a18)' },
+];
+function applyTheme(id) {
+  const t = THEMES.find((x) => x.id === id) || THEMES[0];
+  document.documentElement.dataset.theme = t.id;
+  store.set('wp-theme', t.id);
+  for (const b of el.themeList.children) b.setAttribute('aria-pressed', String(b.dataset.theme === t.id));
+}
+el.themeList.replaceChildren(...THEMES.map((t) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.dataset.theme = t.id;
+  b.style.setProperty('--sw', t.sw);
+  b.style.setProperty('--sw-bg', t.bg);
+  b.append(document.createElement('i'), document.createTextNode(t.name));
+  b.onclick = () => applyTheme(t.id);
+  return b;
+}));
+applyTheme(store.get('wp-theme'));
+
+// ---------- Avatar (emoji + rəng) ----------
+const AV_EMOJIS = ['', '🦊', '🐼', '🐱', '🐶', '🦁', '🐸', '🐧', '🦄', '🐻', '🐨', '🐯', '🐙', '🦋',
+  '🌸', '🍿', '🎬', '🌙', '⭐', '🔥', '👾', '🤖', '😎', '🥰', '👻', '🍕', '🎧', '🚀'];
+const AV_COLORS = [['#3a2a52', '#5b2335'], ['#9a3412', '#d97706'], ['#065f46', '#0d9488'], ['#1e40af', '#7c3aed'],
+  ['#9d174d', '#e11d48'], ['#334155', '#111827'], ['#854d0e', '#ca8a04'], ['#075985', '#06b6d4']];
+const avBg = (c) => `linear-gradient(135deg, ${AV_COLORS[c][0]}, ${AV_COLORS[c][1]})`;
+function cleanAv(a) {
+  if (!a || typeof a !== 'object') return { e: '', c: 0 };
+  return { e: AV_EMOJIS.includes(a.e) ? a.e : '', c: Number.isInteger(a.c) && a.c >= 0 && a.c < AV_COLORS.length ? a.c : 0 };
+}
+let myAv = cleanAv(readJson('wp-avatar', null));
+S.peerAv = cleanAv(null);
+function paintAvatar(node, name, av) {
+  if (!node) return;
+  node.textContent = av.e || initial(name);
+  node.classList.toggle('emoji', !!av.e);
+  node.style.setProperty('--av', avBg(av.c));
+}
+const myName = () => (S.inRoom ? S.name : el.nameInput.value);
+function paintMine() {
+  for (const n of [el.previewAvatar, el.avatarPreview, el.localAvatar]) paintAvatar(n, myName(), myAv);
+  for (const b of el.avatarEmojis.children) b.setAttribute('aria-pressed', String(b.dataset.e === myAv.e));
+  for (const b of el.avatarColors.children) b.setAttribute('aria-pressed', String(Number(b.dataset.c) === myAv.c));
+  const letter = el.avatarEmojis.querySelector('.letter');
+  if (letter) letter.textContent = initial(myName());
+}
+function paintPeer() {
+  for (const n of [el.remoteAvatar, el.stageAvatarInitial, el.chatPeerAvatar]) paintAvatar(n, S.peerName, S.peerAv);
+}
+function setMyAv(patch) {
+  myAv = cleanAv({ ...myAv, ...patch });
+  writeJson('wp-avatar', myAv);
+  paintMine();
+  if (S.admitted) send({ type: 'av', av: myAv });
+}
+el.avatarEmojis.replaceChildren(...AV_EMOJIS.map((e) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.dataset.e = e;
+  if (e) b.textContent = e; else b.className = 'letter';
+  b.title = e ? `Avatar ${e}` : 'Adının ilk hərfi';
+  b.onclick = () => setMyAv({ e });
+  return b;
+}));
+el.avatarColors.replaceChildren(...AV_COLORS.map((_c, i) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.dataset.c = String(i);
+  b.style.setProperty('--av', avBg(i));
+  b.setAttribute('aria-label', `Rəng ${i + 1}`);
+  b.onclick = () => setMyAv({ c: i });
+  return b;
+}));
+// Toast və "yazır" baloncuğu üçün kiçik avatar
+function miniAvatar(who) {
+  const s = Object.assign(document.createElement('span'), { className: 'avatar xs' });
+  if (who === S.peerName) paintAvatar(s, who, S.peerAv);
+  else if (who === 'Sən') paintAvatar(s, S.name, myAv);
+  else { s.textContent = who.slice(0, 2); s.classList.add('emoji'); }
+  return s;
+}
+
+// ---------- Son otaqlar ----------
+const RECENT_MAX = 5;
+function getRecent() {
+  const list = readJson('wp-recent', []);
+  return Array.isArray(list) ? list.filter((r) => r && typeof r.room === 'string' && ROOM_RE.test(r.room)).slice(0, RECENT_MAX) : [];
+}
+function addRecent(room, peer) {
+  const old = getRecent();
+  const prev = old.find((r) => r.room === room);
+  const item = { room, peer: peer ? cleanName(peer) : prev?.peer || '', av: peer ? S.peerAv : prev?.av || null, t: Date.now() };
+  writeJson('wp-recent', [item, ...old.filter((r) => r.room !== room)].slice(0, RECENT_MAX));
+  renderRecent();
+}
+function ago(t) {
+  const m = Math.max(0, Math.round((Date.now() - (Number(t) || 0)) / 60000));
+  if (m < 1) return 'indicə';
+  if (m < 60) return `${m} dəq əvvəl`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} saat əvvəl`;
+  const d = Math.round(h / 24);
+  return d < 30 ? `${d} gün əvvəl` : 'çoxdan';
+}
+function renderRecent() {
+  const list = getRecent();
+  el.recentWrap.classList.toggle('hidden', !list.length);
+  el.recentList.replaceChildren(...list.map((r) => {
+    const item = document.createElement('div');
+    item.className = 'recent-item';
+    item.tabIndex = 0;
+    item.setAttribute('role', 'button');
+    item.title = `${r.room} otağına qoşul`;
+    const av = Object.assign(document.createElement('span'), { className: 'avatar sm' });
+    paintAvatar(av, r.peer || '#', cleanAv(r.av));
+    const main = Object.assign(document.createElement('div'), { className: 'ri-main' });
+    main.append(Object.assign(document.createElement('b'), { textContent: r.peer ? `${r.peer} ilə` : 'Otaq' }),
+      Object.assign(document.createElement('small'), { textContent: `${r.room} · ${ago(r.t)}` }));
+    const del = Object.assign(document.createElement('button'), { type: 'button', className: 'ri-del', title: 'Siyahıdan sil' });
+    del.innerHTML = '<svg class="i"><use href="#i-x"/></svg>';
+    del.onclick = (e) => {
+      e.stopPropagation();
+      writeJson('wp-recent', getRecent().filter((x) => x.room !== r.room));
+      renderRecent();
+    };
+    const go = Object.assign(document.createElement('span'), { className: 'ri-go' });
+    go.innerHTML = '<svg class="i"><use href="#i-fwd"/></svg>';
+    const open = () => { el.roomInput.value = r.room; join(); };
+    item.onclick = open;
+    item.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
+    item.append(av, main, del, go);
+    return item;
+  }));
+}
+
+// ---------- Kino: əlfəcinlər və tarixçə ----------
+const BM_MAX = 12;
+const HIST_MAX = 8;
+const BM_SUGGEST = [
+  { u: 'https://www.youtube.com/', t: 'YouTube' },
+  { u: 'https://www.google.com/', t: 'Google' },
+];
+const isWebUrl = (u) => typeof u === 'string' && /^https?:\/\//i.test(u) && u.length <= 2048;
+const cleanList = (k, max) => {
+  const l = readJson(k, []);
+  return Array.isArray(l) ? l.filter((x) => x && isWebUrl(x.u)).map((x) => ({ u: x.u, t: String(x.t || '').slice(0, 120) })).slice(0, max) : [];
+};
+const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
+const sameUrl = (a, b) => String(a || '').replace(/\/$/, '') === String(b || '').replace(/\/$/, '');
+const hashColor = (s) => { let h = 0; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h % AV_COLORS.length; };
+function isBookmarked(u) { return cleanList('wp-bm', BM_MAX).some((b) => sameUrl(b.u, u)); }
+function toggleBookmark(u, t) {
+  if (!isWebUrl(u)) return false;
+  const list = cleanList('wp-bm', BM_MAX);
+  const on = !list.some((b) => sameUrl(b.u, u));
+  writeJson('wp-bm', on ? [{ u, t: String(t || '').slice(0, 120) }, ...list].slice(0, BM_MAX) : list.filter((b) => !sameUrl(b.u, u)));
+  renderLibrary();
+  return on;
+}
+function addHistory(u, t) {
+  if (!isWebUrl(u) || /^https?:\/\/(www\.)?google\.[a-z.]+\/?$/i.test(u)) return;
+  const title = String(t || '').slice(0, 120);
+  const list = cleanList('wp-hist', HIST_MAX).filter((h) => !sameUrl(h.u, u) && !(title && h.t === title && hostOf(h.u) === hostOf(u)));
+  writeJson('wp-hist', [{ u, t: String(t || '').slice(0, 120) }, ...list].slice(0, HIST_MAX));
+  renderLibrary();
+}
+function bmCard(b, suggest) {
+  const host = hostOf(b.u);
+  const card = document.createElement('div');
+  card.className = `bm${suggest ? ' suggest' : ''}`;
+  card.tabIndex = 0;
+  card.setAttribute('role', 'button');
+  card.title = b.u;
+  const ic = Object.assign(document.createElement('span'), { className: 'bm-ic', textContent: host.charAt(0) || '?' });
+  ic.style.setProperty('--bm', avBg(hashColor(host)));
+  const txt = Object.assign(document.createElement('span'), { className: 'bm-t' });
+  txt.append(Object.assign(document.createElement('b'), { textContent: b.t || host }),
+    Object.assign(document.createElement('small'), { textContent: host }));
+  card.append(ic, txt);
+  if (!suggest) {
+    const x = Object.assign(document.createElement('button'), { type: 'button', className: 'bm-x', title: 'Əlfəcini sil' });
+    x.innerHTML = '<svg class="i"><use href="#i-x"/></svg>';
+    x.onclick = (e) => { e.stopPropagation(); toggleBookmark(b.u); renderFilmBar(); };
+    card.append(x);
+  }
+  card.onclick = () => startFilm(b.u);
+  card.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); startFilm(b.u); } };
+  return card;
+}
+function renderLibrary() {
+  const bms = cleanList('wp-bm', BM_MAX);
+  const sugg = BM_SUGGEST.filter((s) => !bms.some((b) => sameUrl(b.u, s.u)));
+  el.bmList.replaceChildren(...bms.map((b) => bmCard(b, false)), ...sugg.map((b) => bmCard(b, true)));
+  const hist = cleanList('wp-hist', HIST_MAX);
+  el.histWrap.classList.toggle('hidden', !hist.length);
+  el.histList.replaceChildren(...hist.map((h) => {
+    const row = Object.assign(document.createElement('button'), { type: 'button', className: 'hist', title: h.u });
+    row.innerHTML = '<svg class="i"><use href="#i-clock"/></svg>';
+    row.append(Object.assign(document.createElement('b'), { textContent: h.t || hostOf(h.u) }),
+      Object.assign(document.createElement('small'), { textContent: hostOf(h.u) }));
+    row.onclick = () => startFilm(h.u);
+    return row;
+  }));
+}
+
 async function copyText(text, btn) {
   try {
     await navigator.clipboard.writeText(text);
@@ -133,6 +349,9 @@ const Sound = {
       leave: [[784, 0], [523, 0.12]],
       msg: [[988, 0]],
       knock: [[659, 0], [880, 0.15], [659, 0.3]],
+      tick: [[880, 0]],
+      nudge: [[196, 0], [233, 0.07], [196, 0.14], [233, 0.21]],
+      go: [[660, 0], [880, 0.1], [1320, 0.2]],
     }[kind];
     if (!seq) return;
     try {
@@ -238,7 +457,7 @@ function renderPreview() {
   const v = realTrack('video');
   el.previewVideo.srcObject = v && !S.inRoom ? S.localStream : null;
   el.previewEmpty.classList.toggle('hidden', !!v && S.camOn);
-  el.previewAvatar.textContent = initial(el.nameInput.value);
+  paintMine();
   el.previewMsg.textContent = !navigator.mediaDevices?.getUserMedia ? 'Kamera dəstəklənmir'
     : S.camOn ? 'Kamera tapılmadı' : 'Kamera sönülüdür';
   el.pvCam.setAttribute('aria-pressed', String(S.camOn));
@@ -247,7 +466,7 @@ function renderPreview() {
   setIcon(el.pvMic, micLive() ? 'mic' : 'mic-off');
 }
 
-el.nameInput.addEventListener('input', () => (el.previewAvatar.textContent = initial(el.nameInput.value)));
+el.nameInput.addEventListener('input', () => paintMine());
 el.pvMic.onclick = () => toggleMic();
 el.pvCam.onclick = () => toggleCam();
 el.randomBtn.onclick = () => { el.roomInput.value = randomCode(); el.lobbyError.textContent = ''; };
@@ -288,7 +507,8 @@ async function join() {
     el.room.classList.remove('hidden');
     el.roomChipText.textContent = room;
     el.phCodeText.textContent = room;
-    el.localAvatar.textContent = initial(S.name);
+    paintMine();
+    addRecent(room);
     el.localCam.srcObject = S.localStream;
     if (!S.hasMicDevice) sys('Mikrofon tapılmadı — yalnız eşidə bilərsən.', 'warn');
     applyVolumes();
@@ -479,7 +699,7 @@ function setupConn(conn) {
     S.lastSeen = Date.now();
     startHeartbeat(conn);
     if (S.role === 'guest') {
-      send({ type: 'hello', name: S.name, video: S.camOn, mic: micLive(), token: getToken() });
+      send({ type: 'hello', name: S.name, av: myAv, video: S.camOn, mic: micLive(), token: getToken() });
       setStatus('Otaq sahibinin təsdiqi gözlənilir…', 'warn');
     } else {
       setStatus('Biri qoşulur…', 'warn');
@@ -559,6 +779,7 @@ function onData(d) {
       if (S.role !== 'host' || S.helloSeen) return;
       S.helloSeen = true;
       S.peerName = cleanName(d.name);
+      S.peerAv = cleanAv(d.av);
       S.remoteVideoOn = !!d.video;
       S.remoteMicOn = d.mic !== false;
       updatePeerLabels();
@@ -572,6 +793,7 @@ function onData(d) {
       S.fullTries = 0;
       S.failMsgs = 0;
       S.peerName = cleanName(d.name);
+      S.peerAv = cleanAv(d.av);
       S.remoteVideoOn = !!d.video;
       S.remoteMicOn = d.mic !== false;
       if (typeof d.token === 'string' && /^[a-f0-9]{32}$/.test(d.token)) setToken(d.token);
@@ -579,6 +801,13 @@ function onData(d) {
       onPartnerJoined();
       send({ type: 'ready' });
       callCam();
+      return;
+
+    case 'av': // partnyor avatarını dəyişdi
+      if (!S.admitted) return;
+      S.peerAv = cleanAv(d.av);
+      paintPeer();
+      addRecent(S.room, S.peerName);
       return;
 
     case 'ready': // host ← qonaq (welcome emal olunub, ekran zəngini qəbul etməyə hazırdır)
@@ -615,7 +844,22 @@ function onData(d) {
   switch (d.type) {
     case 'chat':
       if (typeof d.text !== 'string') return;
-      onChat(d.text.slice(0, 2000));
+      onChat(d.text.slice(0, 2000), d.id);
+      break;
+    case 'read':
+      if (typeof d.id === 'string') onRead(d.id);
+      break;
+    case 'typing':
+      onTyping();
+      break;
+    case 'fx':
+      if (typeof d.k === 'string') onPeerFx(d.k);
+      break;
+    case 'nudge':
+      onNudge();
+      break;
+    case 'heart':
+      if (!limited(heartInTimes, 6, 2000)) onHeart();
       break;
     case 'media':
       S.remoteVideoOn = !!d.video;
@@ -627,6 +871,16 @@ function onData(d) {
       if (i >= 0 && i < REACTIONS.length) showReaction(REACTIONS[i], S.peerName);
       break;
     }
+    case 'fm': // paylaşan tərəfdən pleyer vəziyyəti
+      if (!S.remoteScreen) return;
+      setMedia({ ok: !!d.ok, t: Number(d.t), d: Number(d.d), paused: !!d.p });
+      break;
+    case 'fmc': // partnyor filmi idarə edir
+      if (typeof d.a === 'string') onPeerMediaCmd(d);
+      break;
+    case 'cd':
+      startCountdown();
+      break;
     case 'pin': // partnyor kameramı böyük ekrana çəkdi → paylaşım zamanı da yüksək keyfiyyət göndər
       S.peerPinned = !!d.on;
       tuneCamSender();
@@ -685,22 +939,23 @@ function admit() {
   S.pendingAdmit = false;
   let token = getToken();
   if (!token) { token = randomHex(16); setToken(token); }
-  send({ type: 'welcome', name: S.name, video: S.camOn, mic: micLive(), token });
+  send({ type: 'welcome', name: S.name, av: myAv, video: S.camOn, mic: micLive(), token });
   onPartnerJoined();
 }
 
 function onPartnerJoined() {
   setStatus(`${S.peerName} ilə bağlıdır`, 'ok');
   sys(`${S.peerName} otağa qoşuldu 💜`);
+  addRecent(S.room, S.peerName);
   Sound.play('join');
   render();
 }
 
 function updatePeerLabels() {
   el.remoteLabel.textContent = S.peerName;
-  el.remoteAvatar.textContent = initial(S.peerName);
   el.stageLabelText.textContent = S.peerName;
-  el.stageAvatarInitial.textContent = initial(S.peerName);
+  paintPeer();
+  renderChatPeer();
 }
 
 // =====================================================================
@@ -1020,12 +1275,12 @@ async function startFilm(raw) {
 }
 el.filmUrl.value = store.get('wp-film-url', '') || '';
 el.filmForm.onsubmit = (e) => { e.preventDefault(); startFilm(el.filmUrl.value); };
-el.filmPanel.querySelectorAll('[data-url]').forEach((b) => (b.onclick = () => startFilm(b.dataset.url)));
 
 if (hasFilm) {
   window.desktop.film.onState((st) => {
     S.film = st && typeof st === 'object' ? st : { open: false };
     if (!S.film.open && S.filmShare) stopShare(); // pəncərə bağlandı → paylaşım da dayanır
+    if (S.film.open && !S.film.loading && S.film.url && S.film.url !== S.histUrl) { S.histUrl = S.film.url; addHistory(S.film.url, S.film.title); }
     renderFilmBar();
   });
 }
@@ -1051,7 +1306,17 @@ function renderFilmBar() {
     : `Reklam bloklayıcı açıqdır (uBlock Origin filtrləri) — bu səhifədə ${ab.blocked || 0} sorğu bloklandı.\nSayt düzgün işləməsə, söndürmək üçün klik`;
   el.fbShieldCount.textContent = ab.blocked > 99 ? '99+' : String(ab.blocked || 0);
   el.fbShieldCount.classList.toggle('hidden', !abOn || !ab.blocked);
+  const starred = isBookmarked(S.film.url);
+  el.fbStar.classList.toggle('on', starred);
+  el.fbStar.setAttribute('aria-pressed', String(starred));
+  el.fbStar.title = starred ? 'Əlfəcinlərdən sil' : 'Əlfəcinlərə əlavə et';
 }
+el.fbStar.onclick = () => {
+  if (!isWebUrl(S.film.url)) return;
+  const on = toggleBookmark(S.film.url, S.film.title);
+  renderFilmBar();
+  sys(on ? `⭐ Əlfəcinlərə əlavə edildi: ${S.film.title || hostOf(S.film.url)}` : 'Əlfəcin silindi.');
+};
 const filmNav = (a) => window.desktop.film.nav(a).catch(() => {});
 el.fbBack.onclick = () => filmNav('back');
 el.fbFwd.onclick = () => filmNav('forward');
@@ -1146,6 +1411,154 @@ function forwardKey(e, type) {
   }
 }
 document.addEventListener('keyup', (e) => { if (S.filmKeys && filmCtl()) { forwardKey(e, 'keyUp'); e.preventDefault(); } });
+// =====================================================================
+// Pleyer paneli (Kino): oynat/dayandır, irəli/geri, zaman xətti — hər iki tərəfdə.
+// Paylaşan tərəf vəziyyəti main-dən alır və partnyora göndərir; partnyorun əmrləri
+// yalnız bu pleyer əmrləridir (klaviatura/siçan ona verilmir).
+// =====================================================================
+const M = { st: null, at: 0, seeking: false, cmdTimes: [], cd: null };
+const fmtTime = (x) => {
+  if (!Number.isFinite(x)) return '0:00';
+  x = Math.max(0, Math.floor(x));
+  const h = Math.floor(x / 3600), m = Math.floor((x % 3600) / 60), sec = String(x % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+};
+const mediaLocal = () => S.filmShare && !!S.screenStream;
+const mediaRemote = () => !!S.remoteScreen && !S.screenStream;
+function setMedia(st) {
+  const ok = !!st?.ok && Number.isFinite(st.t);
+  M.st = ok ? { ok, t: st.t, d: Number.isFinite(st.d) && st.d > 0 ? st.d : null, paused: !!st.paused } : null;
+  M.at = performance.now();
+  renderMedia();
+}
+function mediaNow() {
+  if (!M.st) return 0;
+  const t = M.st.paused ? M.st.t : M.st.t + (performance.now() - M.at) / 1000;
+  return M.st.d ? Math.min(t, M.st.d) : t;
+}
+function mediaVisible() {
+  if (!M.st || !S.admitted) return false;
+  if (mediaLocal()) return filmCtl() || (!S.pinCam && S.film.open);
+  return mediaRemote() && !S.pinCam;
+}
+function renderMedia() {
+  const on = mediaVisible();
+  el.mediaBar.classList.toggle('hidden', !on);
+  el.stage.classList.toggle('has-media', on);
+  if (!on) return;
+  const paused = M.st.paused;
+  setIcon(el.mbPlay, paused ? 'play' : 'pause');
+  el.mbPlay.classList.toggle('paused', paused);
+  el.mbCount.classList.toggle('hidden', !paused || !!M.cd);
+  const d = M.st.d;
+  const t = mediaNow();
+  el.mbTime.textContent = fmtTime(t);
+  el.mbDur.textContent = d ? fmtTime(d) : 'canlı';
+  el.mbSeek.disabled = !d;
+  el.mbBack.disabled = el.mbFwd.disabled = !d;
+  if (!M.seeking) el.mbSeek.value = d ? String(Math.round((t / d) * 1000)) : '0';
+  el.mbFill.style.width = `${(Number(el.mbSeek.value) / 10).toFixed(2)}%`;
+}
+setInterval(() => { if (M.st && !M.st.paused && !document.hidden && mediaVisible()) renderMedia(); }, 250);
+
+const MEDIA_CMDS = new Set(['toggle', 'play', 'pause', 'seek', 'seekTo']);
+const cmdLabel = (a, v, pausedBefore) => (a === 'toggle' ? (pausedBefore ? '▶' : '⏸') : a === 'pause' ? '⏸' : a === 'play' ? '▶'
+  : a === 'seek' ? (v < 0 ? `⟲ ${Math.abs(v)} san` : `⟳ ${v} san`) : `⏩ ${fmtTime(v)}`);
+function mediaCmd(a, v) {
+  if (!MEDIA_CMDS.has(a) || !M.st) return;
+  const label = cmdLabel(a, v, M.st.paused);
+  if (mediaLocal()) {
+    window.desktop.film.media(a, v).then(setMedia).catch(() => {});
+  } else if (mediaRemote()) {
+    send({ type: 'fmc', a, v: Number.isFinite(v) ? v : 0 });
+    // Dərhal cavab hissi: yerli göstəricini qabaqcadan yenilə (həqiqi vəziyyət 1 san ərzində gəlir)
+    const t = mediaNow();
+    if (a === 'toggle') M.st.paused = !M.st.paused;
+    else if (a === 'play' || a === 'pause') M.st.paused = a === 'pause';
+    else if (a === 'seek') M.st.t = Math.max(0, t + v);
+    else if (a === 'seekTo') M.st.t = Math.max(0, v);
+    if (a !== 'seek' && a !== 'seekTo') M.st.t = t;
+    M.at = performance.now();
+    renderMedia();
+  } else return;
+  osd(label, null);
+}
+// Partnyorun əmri (yalnız Kino paylaşan tərəfdə icra olunur)
+function onPeerMediaCmd(d) {
+  if (!mediaLocal() || !MEDIA_CMDS.has(d.a)) return;
+  const now = Date.now();
+  M.cmdTimes = M.cmdTimes.filter((x) => now - x < 1000);
+  if (M.cmdTimes.length >= 8) return; // flood olmasın
+  M.cmdTimes.push(now);
+  const v = Number(d.v);
+  const val = Number.isFinite(v) ? Math.max(-86400, Math.min(86400, v)) : 0;
+  osd(cmdLabel(d.a, val, M.st?.paused), S.peerName);
+  window.desktop.film.media(d.a, val).then(setMedia).catch(() => {});
+}
+function osd(label, who) {
+  el.osd.textContent = who ? `${label}  ·  ${who}` : label;
+  el.osd.classList.remove('hidden', 'show');
+  void el.osd.offsetWidth; // animasiyanı yenidən başlat
+  el.osd.classList.add('show');
+  clearTimeout(osd.t);
+  osd.t = setTimeout(() => el.osd.classList.add('hidden'), 1100);
+}
+
+el.mbPlay.onclick = () => mediaCmd('toggle');
+el.mbBack.onclick = () => mediaCmd('seek', -10);
+el.mbFwd.onclick = () => mediaCmd('seek', 10);
+el.mbSeek.addEventListener('pointerdown', () => { M.seeking = true; });
+el.mbSeek.addEventListener('input', () => {
+  M.seeking = true;
+  el.mbFill.style.width = `${(Number(el.mbSeek.value) / 10).toFixed(2)}%`;
+  if (M.st?.d) el.mbTime.textContent = fmtTime((Number(el.mbSeek.value) / 1000) * M.st.d);
+});
+el.mbSeek.addEventListener('change', () => {
+  M.seeking = false;
+  if (M.st?.d) mediaCmd('seekTo', Math.round((Number(el.mbSeek.value) / 1000) * M.st.d));
+  el.mbSeek.blur();
+});
+el.mbCount.onclick = () => { send({ type: 'cd' }); startCountdown(); };
+if (hasFilm) {
+  window.desktop.film.onMedia((st) => {
+    if (!mediaLocal()) { if (M.st && !mediaRemote()) setMedia(null); return; }
+    setMedia(st);
+    send({ type: 'fm', ok: !!st?.ok, t: st?.t, d: st?.d, p: !!st?.paused });
+  });
+}
+
+// Dayanmış filmdə vəziyyət dəyişmir — sonradan qoşulan partnyor da görsün deyə arabir təkrarla
+setInterval(() => {
+  if (mediaLocal() && M.st && S.admitted) send({ type: 'fm', ok: true, t: mediaNow(), d: M.st.d, p: M.st.paused });
+}, 3000);
+
+// ---------- 3-2-1 geri sayım (hər iki ekranda eyni anda) ----------
+function startCountdown() {
+  if (M.cd) return;
+  let n = 3;
+  el.countdown.classList.remove('hidden');
+  const step = () => {
+    if (n > 0) {
+      el.cdNum.textContent = String(n);
+      el.cdText.textContent = n === 3 ? 'Hazır olun' : n === 2 ? 'Popkornu götür 🍿' : 'Başlayırıq!';
+      el.countdown.classList.remove('beat');
+      void el.countdown.offsetWidth;
+      el.countdown.classList.add('beat');
+      Sound.play('tick');
+      n--;
+      M.cd = setTimeout(step, 1000);
+    } else {
+      el.cdNum.textContent = '🍿';
+      el.cdText.textContent = 'Xoş seyrlər!';
+      Sound.play('go');
+      if (mediaLocal()) window.desktop.film.media('play').then(setMedia).catch(() => {});
+      M.cd = setTimeout(() => { el.countdown.classList.add('hidden'); M.cd = null; renderMedia(); }, 900);
+    }
+  };
+  step();
+  renderMedia();
+}
+
 el.pickerClose.onclick = () => hideModal(el.picker);
 el.picker.addEventListener('mousedown', (e) => e.target === el.picker && hideModal(el.picker));
 
@@ -1384,16 +1797,28 @@ function setQuality(q) {
 // =====================================================================
 // Reaksiyalar
 // =====================================================================
-el.reactTray.replaceChildren(...REACTIONS.map((e, i) => {
+const trayBtn = (emoji, label, key, fn, cls = '') => {
   const b = document.createElement('button');
   b.type = 'button';
+  b.className = cls;
   b.setAttribute('role', 'menuitem');
-  b.setAttribute('aria-label', `Reaksiya ${e}`);
-  b.textContent = e;
-  b.append(Object.assign(document.createElement('kbd'), { textContent: String(i + 1) }));
-  b.onclick = () => sendReaction(i);
+  b.setAttribute('aria-label', label);
+  b.title = label;
+  b.append(Object.assign(document.createElement('span'), { textContent: emoji }));
+  if (key) b.append(Object.assign(document.createElement('kbd'), { textContent: key }));
+  b.onclick = fn;
   return b;
-}));
+};
+const rowOf = (cls, kids) => { const d = document.createElement('div'); d.className = cls; d.append(...kids); return d; };
+el.reactTray.replaceChildren(
+  rowOf('tray-row', REACTIONS.map((e, i) => trayBtn(e, `Reaksiya ${e}`, String(i + 1), () => sendReaction(i)))),
+  rowOf('tray-row big', [
+    trayBtn('🎉', 'Konfeti — tam ekran', '9', () => sendFx('confetti'), 'wide'),
+    trayBtn('💕', 'Ürək yağışı', '0', () => sendFx('hearts'), 'wide'),
+    trayBtn('🎆', 'Fişəng', '', () => sendFx('fireworks'), 'wide'),
+    trayBtn('👉', 'Partnyoru dürt', 'D', () => sendNudge(), 'wide'),
+  ]),
+);
 
 const reactTimes = [];
 function sendReaction(i) {
@@ -1420,19 +1845,161 @@ function showReaction(emoji, who) {
 }
 
 // =====================================================================
+// Böyük reaksiyalar: konfeti, ürək yağışı, fişəng (canvas, yalnız oynayanda işləyir)
+// =====================================================================
+const FX_KINDS = new Set(['confetti', 'hearts', 'fireworks']);
+const FX = { parts: [], raf: 0, ctx: null, w: 0, h: 0, last: 0 };
+const FX_COLORS = ['#ff4d6d', '#ffd166', '#06d6a0', '#4cc9f0', '#b388ff', '#ff9e00', '#ffffff'];
+const HEARTS = ['❤️', '💕', '💖', '💗', '💘'];
+function fxCanvas() {
+  const c = el.fx;
+  const r = el.stage.getBoundingClientRect();
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  if (c.width !== Math.round(r.width * dpr) || c.height !== Math.round(r.height * dpr)) {
+    c.width = Math.round(r.width * dpr);
+    c.height = Math.round(r.height * dpr);
+  }
+  FX.w = r.width; FX.h = r.height;
+  FX.ctx = c.getContext('2d');
+  FX.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+const rnd = (a, b) => a + Math.random() * (b - a);
+function fxAdd(p) { if (FX.parts.length < 900) FX.parts.push({ age: 0, rot: 0, vr: 0, g: 0, ...p }); }
+function playFx(kind, at) {
+  if (document.hidden || (kind !== 'burst' && !el.fxCheck.checked)) return;
+  fxCanvas();
+  const { w, h } = FX;
+  if (kind === 'confetti') {
+    for (let i = 0; i < 220; i++) fxAdd({ shape: 'rect', x: rnd(0, w), y: rnd(-h * 0.5, -10), vx: rnd(-1.5, 1.5), vy: rnd(2, 5), g: 0.05,
+      rot: rnd(0, 6.28), vr: rnd(-0.2, 0.2), size: rnd(6, 11), color: FX_COLORS[i % FX_COLORS.length], life: rnd(3.2, 4.6), sway: rnd(0, 6.28) });
+  } else if (kind === 'hearts') {
+    for (let i = 0; i < 46; i++) fxAdd({ shape: 'emoji', ch: HEARTS[i % HEARTS.length], x: rnd(0, w), y: h + rnd(10, h * 0.6), vx: 0, vy: rnd(-4.2, -2.2),
+      size: rnd(22, 46), life: rnd(3.4, 4.8), sway: rnd(0, 6.28) });
+  } else if (kind === 'fireworks') {
+    for (let b = 0; b < 5; b++) {
+      const cx = rnd(w * 0.15, w * 0.85), cy = rnd(h * 0.15, h * 0.5), col = FX_COLORS[b % FX_COLORS.length], delay = b * 0.35;
+      for (let i = 0; i < 70; i++) {
+        const a = (i / 70) * 6.283, sp = rnd(1.5, 5.5);
+        fxAdd({ shape: 'spark', x: cx, y: cy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, g: 0.045, size: rnd(1.6, 3), color: col, life: rnd(1.4, 2.2), delay });
+      }
+    }
+  } else if (kind === 'burst' && at) {
+    for (let i = 0; i < 16; i++) {
+      const a = rnd(0, 6.283), sp = rnd(1.5, 4.5);
+      fxAdd({ shape: 'emoji', ch: HEARTS[i % HEARTS.length], x: at.x, y: at.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 1.5, g: 0.04, size: rnd(18, 30), life: rnd(1.1, 1.6) });
+    }
+  }
+  el.fx.classList.remove('hidden');
+  if (!FX.raf) { FX.last = performance.now(); FX.raf = requestAnimationFrame(fxTick); }
+}
+function fxTick(now) {
+  const dt = Math.min(0.05, (now - FX.last) / 1000);
+  FX.last = now;
+  const k = dt * 60; // 60 fps-ə normallaşdırılmış addım
+  const ctx = FX.ctx;
+  ctx.clearRect(0, 0, FX.w, FX.h);
+  FX.parts = FX.parts.filter((p) => {
+    if (p.delay > 0) { p.delay -= dt; return true; }
+    p.age += dt;
+    if (p.age > p.life) return false;
+    p.vy += p.g * k;
+    if (p.shape === 'spark') { p.vx *= 0.985 ** k; p.vy *= 0.985 ** k; }
+    const sway = p.sway !== undefined ? Math.sin(p.age * 3 + p.sway) * (p.shape === 'emoji' ? 0.8 : 1.2) : 0;
+    p.x += (p.vx + sway) * k;
+    p.y += p.vy * k;
+    p.rot += p.vr * k;
+    const fade = Math.min(1, (p.life - p.age) / 0.6);
+    ctx.globalAlpha = Math.max(0, fade);
+    if (p.shape === 'rect') {
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.fillStyle = p.color;
+      ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2 * (0.6 + 0.4 * Math.abs(Math.sin(p.age * 8 + p.sway)))); ctx.restore();
+    } else if (p.shape === 'emoji') {
+      ctx.font = `${p.size}px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(p.ch, p.x, p.y);
+    } else {
+      ctx.fillStyle = p.color; ctx.shadowColor = p.color; ctx.shadowBlur = 8;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, 6.283); ctx.fill(); ctx.shadowBlur = 0;
+    }
+    return true;
+  });
+  ctx.globalAlpha = 1;
+  if (FX.parts.length) FX.raf = requestAnimationFrame(fxTick);
+  else { FX.raf = 0; ctx.clearRect(0, 0, FX.w, FX.h); el.fx.classList.add('hidden'); }
+}
+const fxTimes = [];
+const limited = (arr, n, ms) => { const now = Date.now(); while (arr.length && now - arr[0] > ms) arr.shift(); if (arr.length >= n) return true; arr.push(now); return false; };
+function sendFx(kind) {
+  if (!FX_KINDS.has(kind) || limited(fxTimes, 2, 3000)) return;
+  playFx(kind);
+  send({ type: 'fx', k: kind });
+  togglePop(null, null, false);
+}
+const fxInTimes = [];
+function onPeerFx(kind) {
+  if (!FX_KINDS.has(kind) || limited(fxInTimes, 3, 3000)) return;
+  playFx(kind);
+}
+
+// ---------- Dürt 👉 və ürək 💗 ----------
+const nudgeTimes = [];
+function sendNudge() {
+  togglePop(null, null, false);
+  if (!S.admitted || limited(nudgeTimes, 1, 3000)) return;
+  send({ type: 'nudge' });
+  showToast('Sən', `👉 ${S.peerName} dürtüldü`, true);
+}
+const nudgeInTimes = [];
+function onNudge() {
+  if (limited(nudgeInTimes, 1, 2500)) return;
+  el.room.classList.remove('shake');
+  void el.room.offsetWidth;
+  el.room.classList.add('shake');
+  setTimeout(() => el.room.classList.remove('shake'), 700);
+  Sound.play('nudge');
+  showToast(S.peerName, '👉 səni dürtdü!');
+  sys(`👉 ${S.peerName} səni dürtdü`);
+}
+const heartTimes = [];
+function sendHeart(e) {
+  if (!S.admitted || limited(heartTimes, 4, 2000)) return;
+  const r = el.stage.getBoundingClientRect();
+  playFx('burst', { x: e.clientX - r.left, y: e.clientY - r.top });
+  send({ type: 'heart' });
+}
+function onHeart() {
+  // ürəklər mənim kameramın üzərindən partlayır
+  const r = el.stage.getBoundingClientRect();
+  const t = (el.localTile.offsetParent ? el.localTile : el.stage).getBoundingClientRect();
+  playFx('burst', { x: t.left + t.width / 2 - r.left, y: t.top + t.height / 2 - r.top });
+  showReaction('💗', S.peerName);
+}
+
+// =====================================================================
 // Çat
 // =====================================================================
+const heartInTimes = [];
+const MY_MSGS = []; // { id, li } — "oxundu" işarəsi üçün
+let msgSeq = 0;
+function sendChat(text) {
+  text = text.trim().slice(0, 2000);
+  if (!text) return false;
+  if (!S.conn?.open || !S.admitted) { sys('Partner hələ qoşulmayıb.', 'warn'); return false; }
+  const id = `${randomHex(3)}${(++msgSeq).toString(36)}`;
+  send({ type: 'chat', text, id });
+  const li = addMsg(S.name, text, true);
+  MY_MSGS.push({ id, li });
+  if (MY_MSGS.length > MAX_CHAT_ITEMS) MY_MSGS.shift();
+  S.typingSent = 0;
+  return true;
+}
 el.chatForm.onsubmit = (e) => {
   e.preventDefault();
-  const text = el.chatInput.value.trim();
-  if (!text) return;
-  if (!S.conn?.open || !S.admitted) return sys('Partner hələ qoşulmayıb.', 'warn');
-  send({ type: 'chat', text });
-  addMsg(S.name, text, true);
-  el.chatInput.value = '';
+  if (sendChat(el.chatInput.value)) el.chatInput.value = '';
 };
 
-function onChat(text) {
+function onChat(text, id) {
+  hideTyping();
   addMsg(S.peerName, text, false);
   const open = el.room.classList.contains('chat-open');
   if (!open) {
@@ -1442,7 +2009,95 @@ function onChat(text) {
     showToast(S.peerName, text);
   }
   if (!open || document.hidden) Sound.play('msg');
+  if (typeof id === 'string' && /^[a-z0-9]{1,16}$/.test(id)) { S.lastInId = id; flushRead(); }
 }
+// Mesaj ekranda göründüsə (çat açıq və ya film üstündə baloncuk) — "oxundu" göndər
+function flushRead() {
+  if (!S.lastInId || S.lastInId === S.readSent || document.hidden || !S.admitted) return;
+  S.readSent = S.lastInId;
+  send({ type: 'read', id: S.lastInId });
+}
+document.addEventListener('visibilitychange', flushRead);
+function onRead(id) {
+  const i = MY_MSGS.findIndex((m) => m.id === id);
+  if (i < 0) return;
+  for (const m of MY_MSGS.splice(0, i + 1)) {
+    m.li.classList.add('read');
+    const st = m.li.querySelector('.st');
+    if (st) { st.textContent = '✓✓'; st.title = 'Oxundu'; }
+  }
+}
+
+// "yazır…" göstəricisi
+function onTypingInput(input) {
+  if (!input.value.trim() || !S.admitted) return;
+  const now = Date.now();
+  if (now - (S.typingSent || 0) > 2000) { S.typingSent = now; send({ type: 'typing' }); }
+}
+el.chatInput.addEventListener('input', () => onTypingInput(el.chatInput));
+el.quickInput.addEventListener('input', () => onTypingInput(el.quickInput));
+let typingTimer = null;
+function onTyping() {
+  el.typingText.textContent = `${S.peerName} yazır…`;
+  el.typing.classList.remove('hidden');
+  S.peerTyping = true;
+  renderChatPeer();
+  if (!el.room.classList.contains('chat-open') && !document.getElementById('typingBubble')) {
+    const t = document.createElement('div');
+    t.className = 'toast typing-bubble';
+    t.id = 'typingBubble';
+    t.append(miniAvatar(S.peerName),
+      Object.assign(document.createElement('span'), { className: 'dots', innerHTML: '<i></i><i></i><i></i>' }));
+    el.toasts.append(t);
+  }
+  clearTimeout(typingTimer);
+  typingTimer = setTimeout(hideTyping, 3500);
+}
+function hideTyping() {
+  clearTimeout(typingTimer);
+  el.typing.classList.add('hidden');
+  document.getElementById('typingBubble')?.remove();
+  S.peerTyping = false;
+  renderChatPeer();
+}
+
+// Film üstündə tez mesaj (Enter)
+function openQuickChat() {
+  if (!S.admitted || el.room.classList.contains('chat-open')) return false;
+  el.quickChat.classList.remove('hidden');
+  el.quickInput.focus();
+  wake();
+  return true;
+}
+function closeQuickChat() {
+  el.quickChat.classList.add('hidden');
+  el.quickInput.value = '';
+  if (document.activeElement === el.quickInput) el.quickInput.blur();
+}
+el.quickChat.onsubmit = (e) => {
+  e.preventDefault();
+  if (el.quickInput.value.trim() && sendChat(el.quickInput.value)) showToast('Sən', el.quickInput.value.trim(), true);
+  closeQuickChat();
+};
+el.quickInput.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeQuickChat(); } });
+el.quickInput.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== el.quickInput) closeQuickChat(); }, 120));
+
+// Emoji seçici
+const EMOJIS = ['😂', '🤣', '😊', '😍', '🥰', '😘', '😎', '🤔', '😮', '😱', '😢', '😭', '😡', '🥺', '😴', '🤤',
+  '👍', '👎', '👏', '🙏', '🤝', '💪', '👀', '🙈', '❤️', '💕', '💔', '🔥', '✨', '🎉', '🍿', '🎬',
+  '🍕', '🍫', '🥤', '☕', '🌙', '⭐', '💤', '👻', '🤯', '🥳', '😅', '🙃', '😏', '🤗', '🫶', '💯'];
+el.emojiPop.replaceChildren(...EMOJIS.map((e) => {
+  const b = Object.assign(document.createElement('button'), { type: 'button', textContent: e });
+  b.setAttribute('aria-label', e);
+  b.onclick = () => {
+    const i = el.chatInput;
+    const [a, z] = [i.selectionStart ?? i.value.length, i.selectionEnd ?? i.value.length];
+    i.value = (i.value.slice(0, a) + e + i.value.slice(z)).slice(0, 2000);
+    i.focus();
+    i.setSelectionRange(a + e.length, a + e.length);
+  };
+  return b;
+}));
 
 function addMsg(who, text, me) {
   const li = document.createElement('li');
@@ -1452,7 +2107,9 @@ function addMsg(who, text, me) {
     textContent: `${who} · ${new Date().toLocaleTimeString('az-AZ', { hour: '2-digit', minute: '2-digit', hour12: false })}`,
   });
   li.append(w, document.createTextNode(text)); // textContent → HTML injection yoxdur
+  if (me) li.append(Object.assign(document.createElement('span'), { className: 'st', textContent: '✓', title: 'Göndərildi' }));
   appendMsg(li);
+  return li;
 }
 function sys(text, kind) {
   appendMsg(Object.assign(document.createElement('li'), { className: `sys ${kind || ''}`, textContent: text }));
@@ -1465,13 +2122,17 @@ function appendMsg(li) {
   if (atBottom) m.scrollTop = m.scrollHeight;
 }
 
-function showToast(who, text) {
+function showToast(who, text, mine = false) {
   const t = document.createElement('div');
-  t.className = 'toast';
-  t.append(Object.assign(document.createElement('b'), { textContent: who }), document.createTextNode(text.slice(0, 220)));
-  el.toasts.append(t);
-  while (el.toasts.childElementCount > 3) el.toasts.firstElementChild.remove();
-  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 450); }, 6000);
+  t.className = `toast${mine ? ' mine' : ''}`;
+  const body = document.createElement('div');
+  body.append(Object.assign(document.createElement('b'), { textContent: who }), document.createTextNode(text.slice(0, 220)));
+  t.append(miniAvatar(who), body);
+  t.onclick = () => toggleChat(true);
+  const typing = document.getElementById('typingBubble');
+  el.toasts.insertBefore(t, typing);
+  while (el.toasts.childElementCount > 4) el.toasts.firstElementChild.remove();
+  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 450); }, mine ? 3500 : 7000);
 }
 
 function toggleChat(force) {
@@ -1482,6 +2143,8 @@ function toggleChat(force) {
     S.unread = 0;
     el.unread.classList.add('hidden');
     el.toasts.replaceChildren();
+    closeQuickChat();
+    flushRead();
     el.messages.scrollTop = el.messages.scrollHeight;
     setTimeout(() => el.chatInput.focus(), 50);
   } else if (document.activeElement === el.chatInput) {
@@ -1524,6 +2187,10 @@ function render() {
   setSrc(el.filmAudio, S.remoteScreen); // öz paylaşımımın səsi burada çalınmır (təkrar eşidilməsin)
 
   renderFilmBar();
+  renderChatPeer();
+  ambientTick();
+  if (!S.remoteScreen && !mediaLocal() && M.st) M.st = null;
+  renderMedia();
   tuneCamSender();
   el.localAvatar.classList.toggle('hidden', S.camOn);
   el.localMicOff.classList.toggle('hidden', micLive());
@@ -1607,7 +2274,8 @@ el.volume.oninput = () => { store.set('wp-vol', el.volume.value); applyVolumes()
 el.voiceVolume.oninput = () => { store.set('wp-voice', el.voiceVolume.value); applyVolumes(); };
 
 // ---------- Popover və modallar ----------
-const POPS = [[el.reactBtn, el.reactTray], [el.volBtn, el.volPop], [el.qualityBtn, el.qualityPop]];
+const POPS = [[el.reactBtn, el.reactTray], [el.volBtn, el.volPop], [el.qualityBtn, el.qualityPop], [el.emojiBtn, el.emojiPop],
+  [el.settingsBtn, el.settingsPop], [el.avatarBtn, el.avatarPop]];
 function setPops(pop, open) {
   for (const [b, p] of POPS) {
     const on = p === pop && open;
@@ -1651,8 +2319,22 @@ el.phShare.onclick = () => toggleShare();
 el.chatBtn.onclick = () => toggleChat();
 el.chatClose.onclick = () => toggleChat(false);
 el.fsBtn.onclick = () => toggleFullscreen();
-el.stageVideo.ondblclick = () => { if (!filmCtl()) toggleFullscreen(); };
-el.remoteTile.addEventListener('click', () => togglePin());
+el.stageVideo.ondblclick = (e) => {
+  if (filmCtl()) return;
+  if (el.stage.classList.contains('cam-mode') && S.admitted) sendHeart(e); // partnyorun kamerasına iki klik → 💗
+  else toggleFullscreen();
+};
+let tileClickTimer = null;
+el.remoteTile.addEventListener('click', (e) => {
+  if (e.target === el.tileGrip) return;
+  clearTimeout(tileClickTimer);
+  tileClickTimer = setTimeout(() => togglePin(), 230); // iki klikdən ayırmaq üçün
+});
+el.remoteTile.addEventListener('dblclick', (e) => {
+  clearTimeout(tileClickTimer);
+  if (!S.pinCam) sendHeart(e); // tile-da kamera var → ürək
+  else togglePin();
+});
 
 const TILE_MIN = 160;
 function applyTileWidth(w) {
@@ -1755,6 +2437,11 @@ for (const node of [el.dock, document.querySelector('.topbar'), el.cams]) {
 // =====================================================================
 // Klaviatura qısayolları (fiziki düymə — klaviatura dilindən asılı deyil)
 // =====================================================================
+// Siçanla basılan düymə fokusda qalmasın: sonra basılan Enter/Space qısayolları həmin düyməni təkrar işə salmasın
+document.addEventListener('click', (e) => {
+  const btn = e.detail > 0 && S.inRoom ? e.target.closest?.('button') : null;
+  if (btn && document.activeElement === btn) btn.blur();
+}, true); // capture: popover düymələri stopPropagation edir
 document.addEventListener('keydown', (e) => {
   if (!S.inRoom) return;
   const t = e.target;
@@ -1774,6 +2461,13 @@ document.addEventListener('keydown', (e) => {
   }
   if (isTyping(t)) return; // səs slayderi fokusda olsa da qısayollar işləyir
   if (openModal()) return;
+  if (mediaVisible() && !e.shiftKey && (e.code === 'Space' || e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
+    if (t?.tagName === 'BUTTON' && e.code === 'Space') t.blur(); // fokusdakı düymə ikinci dəfə basılmasın
+    if (e.code === 'Space') mediaCmd('toggle');
+    else mediaCmd('seek', e.code === 'ArrowLeft' ? -10 : 10);
+    e.preventDefault();
+    return;
+  }
   const actions = {
     KeyM: toggleMic, KeyV: toggleCam, KeyS: toggleShare, KeyC: () => toggleChat(), KeyF: toggleFullscreen,
     KeyR: () => togglePop(el.reactBtn, el.reactTray), KeyK: toggleCams, KeyN: toggleSound, KeyP: () => togglePin(),
@@ -1781,6 +2475,10 @@ document.addEventListener('keydown', (e) => {
   let handled = true;
   if (actions[e.code]) actions[e.code]();
   else if (/^(Digit|Numpad)[1-8]$/.test(e.code) && !e.shiftKey) sendReaction(Number(e.code.slice(-1)) - 1);
+  else if ((e.code === 'Digit9' || e.code === 'Numpad9') && !e.shiftKey) sendFx('confetti');
+  else if ((e.code === 'Digit0' || e.code === 'Numpad0') && !e.shiftKey) sendFx('hearts');
+  else if (e.code === 'KeyD') sendNudge();
+  else if ((e.key === 'Enter' || e.code === 'NumpadEnter') && t?.tagName !== 'BUTTON') handled = openQuickChat();
   else if (e.key === '?' || (e.code === 'Slash' && e.shiftKey)) showModal(el.help);
   else handled = false;
   if (handled) e.preventDefault();
@@ -1794,3 +2492,47 @@ renderPreview();
 startPreview().catch((e) => console.warn('preview', e));
 if (el.nameInput.value) el.joinBtn.focus();
 else el.nameInput.focus();
+
+// =====================================================================
+// Görünüş ayarları: ambient işıq, böyük reaksiyalar, çat başlığı
+// =====================================================================
+function renderChatPeer() {
+  el.chatPeerName.textContent = S.admitted ? S.peerName : 'Çat';
+  const st = !S.admitted ? 'partner gözlənilir' : S.peerTyping ? 'yazır…' : 'onlayn';
+  el.chatPeerStatus.textContent = st;
+  el.chatPeerStatus.className = !S.admitted ? '' : S.peerTyping ? 'typing-st' : 'on';
+  el.chatPeerAvatar.classList.toggle('hidden', !S.admitted);
+}
+
+// Ambient: filmin kənar rəngləri səhnənin arxasına yayılır (32×18 piksel, saniyədə ~4 dəfə — demək olar ki, yük yoxdur)
+el.ambientCheck.checked = store.get('wp-ambient') === '1';
+el.fxCheck.checked = store.get('wp-fx') !== '0';
+el.fxCheck.onchange = () => store.set('wp-fx', el.fxCheck.checked ? '1' : '0');
+el.ambientCheck.onchange = () => { store.set('wp-ambient', el.ambientCheck.checked ? '1' : '0'); ambientTick(); };
+const AMB = { timer: null, ctx: null };
+function ambientOn() {
+  const screen = S.remoteScreen || S.screenStream;
+  return el.ambientCheck.checked && S.inRoom && !!screen && !S.pinCam && !document.hidden;
+}
+function ambientTick() {
+  const on = ambientOn();
+  el.ambient.classList.toggle('hidden', !on);
+  if (on && !AMB.timer) AMB.timer = setInterval(ambientDraw, 250);
+  if (!on && AMB.timer) { clearInterval(AMB.timer); AMB.timer = null; }
+}
+function ambientDraw() {
+  if (!ambientOn()) { ambientTick(); return; }
+  const v = el.stageVideo;
+  if (v.readyState < 2) return;
+  try {
+    AMB.ctx ||= el.ambient.getContext('2d', { alpha: false });
+    AMB.ctx.drawImage(v, 0, 0, el.ambient.width, el.ambient.height);
+  } catch {}
+}
+document.addEventListener('visibilitychange', ambientTick);
+
+paintMine();
+paintPeer();
+renderRecent();
+renderLibrary();
+renderChatPeer();

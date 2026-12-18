@@ -40,6 +40,19 @@
       <symbol id="i-swap" viewBox="0 0 24 24"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></symbol>
       <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></symbol>
       <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.6v14.8a1 1 0 0 0 1.5.86l12-7.4a1 1 0 0 0 0-1.72l-12-7.4A1 1 0 0 0 7 4.6z"/></symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></symbol>
+      <symbol id="i-rew" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></symbol>
+      <symbol id="i-ff" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></symbol>
+      <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M10 2h4"/></symbol>
+      <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+      <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9z"/></symbol>
+      <symbol id="i-heart" viewBox="0 0 24 24"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"/></symbol>
+      <symbol id="i-hand" viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-6-2.4l-3.6-3.6a2 2 0 0 1 2.8-2.8L7 15"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+      <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3l1.9 5.8L20 10.5l-6.1 1.7L12 18l-1.9-5.8L4 10.5l6.1-1.7z"/><path d="M19 3v4M17 5h4"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></symbol>
     </defs>
   </svg>
 
@@ -51,8 +64,21 @@
         <svg class="i brand-ic"><use href="#i-film"/></svg>
         <span>Watch Party</span>
       </div>
-      <h1>Birlikdə izləyin.<br /><span>Hər yerdən.</span></h1>
-      <p class="lead">Ekranı paylaş, bir-birinizi görün və eşidin. Server yoxdur, qeydiyyat yoxdur.</p>
+      <div class="lobby-grid">
+      <div class="lobby-hero">
+        <h1>Birlikdə izləyin.<br /><span>Hər yerdən.</span></h1>
+        <p class="lead">Filmi aç, bir-birinizi görün və eşidin. Server yoxdur, qeydiyyat yoxdur — yalnız ikiniz.</p>
+        <ul class="features">
+          <li><span class="f-ic">🎬</span><div><b>Kino brauzeri</b><small>Film arxa fonda heç vaxt dayanmır</small></div></li>
+          <li><span class="f-ic">⏯️</span><div><b>Hər ikiniz idarə edirsiniz</b><small>Dayandır, irəli çək, 3-2-1</small></div></li>
+          <li><span class="f-ic">🛡️</span><div><b>Reklamsız</b><small>uBlock Origin filtrləri daxildir</small></div></li>
+          <li><span class="f-ic">💞</span><div><b>Yanınızda kimi</b><small>Kamera, çat, reaksiyalar, dürt</small></div></li>
+        </ul>
+        <div id="recentWrap" class="recent hidden">
+          <h3><svg class="i"><use href="#i-clock"/></svg>Son otaqlar</h3>
+          <div id="recentList" class="recent-list"></div>
+        </div>
+      </div>
 
       <div class="join-card">
         <div class="preview">
@@ -73,10 +99,23 @@
         </div>
 
         <form id="joinForm" class="join-form" autocomplete="off">
-          <label class="field">
-            <span>Adın</span>
-            <input id="nameInput" maxlength="32" placeholder="Məs: Aysel" autocomplete="nickname" />
-          </label>
+          <div class="field">
+            <span>Adın və avatarın</span>
+            <div class="name-row">
+              <div class="pop-wrap">
+                <button id="avatarBtn" class="avatar-btn" type="button" aria-expanded="false" aria-controls="avatarPop" title="Avatar seç" aria-label="Avatar seç">
+                  <span id="avatarPreview" class="avatar md">?</span>
+                </button>
+                <div id="avatarPop" class="popover down-left avatar-pop hidden" role="dialog" aria-label="Avatar">
+                  <div class="ap-title">Emoji</div>
+                  <div id="avatarEmojis" class="ap-grid"></div>
+                  <div class="ap-title">Rəng</div>
+                  <div id="avatarColors" class="ap-colors"></div>
+                </div>
+              </div>
+              <input id="nameInput" maxlength="32" placeholder="Məs: Stark" autocomplete="nickname" aria-label="Adın" />
+            </div>
+          </div>
           <label class="field">
             <span>Otaq kodu</span>
             <div class="input-group">
@@ -94,6 +133,7 @@
           <p class="hint">Kodu yarat və partnyoruna göndər. Hər ikiniz eyni kodu yazın. İlk dəfə qoşulanı otaq sahibi təsdiqləyir.</p>
         </form>
       </div>
+      </div>
     </div>
   </section>
 
@@ -101,6 +141,7 @@
   <section id="room" class="room hidden">
     <main class="theater" id="theater">
       <div id="stage" class="stage">
+        <canvas id="ambient" class="ambient hidden" width="32" height="18" aria-hidden="true"></canvas>
         <video id="stageVideo" autoplay playsinline muted></video>
         <!-- Səs videodan ayrı oynayır: kamera ilə film yer dəyişəndə səs kəsilmir -->
         <audio id="filmAudio" autoplay></audio>
@@ -120,11 +161,25 @@
             <svg class="i"><use href="#i-globe"/></svg>
             <input id="fbUrl" spellcheck="false" aria-label="Ünvan və ya axtarış" />
           </form>
+          <button id="fbStar" class="icon-btn ghost star" type="button" title="Əlfəcinlərə əlavə et" aria-label="Əlfəcin"><svg class="i"><use href="#i-star"/></svg></button>
           <span id="filmHint" class="fb-kbd hidden" title="Klaviatura filmdədir — çıxmaq üçün kənara klik et">⌨️ Filmdə</span>
           <button id="fbShield" class="icon-btn ghost shield" type="button" aria-label="Reklam bloklayıcı"><svg class="i"><use href="#i-shield"/></svg><span id="fbShieldCount" class="shield-count hidden"></span></button>
           <button id="fbShow" class="icon-btn ghost" type="button" title="Ayrıca pəncərədə aç (birbaşa idarə)" aria-label="Ayrıca pəncərədə aç"><svg class="i"><use href="#i-external"/></svg></button>
           <button id="fbClose" class="icon-btn ghost" type="button" title="Kino-nu bağla" aria-label="Kino-nu bağla"><svg class="i"><use href="#i-x"/></svg></button>
         </div>
+
+        <!-- Pleyer paneli: hər iki tərəfdə (Kino paylaşılanda) — Stark da idarə edə bilir -->
+        <div id="mediaBar" class="media-bar chrome hidden">
+          <button id="mbPlay" class="mb-btn play" type="button" title="Oynat / dayandır (Space)" aria-label="Oynat və ya dayandır"><svg class="i"><use href="#i-play"/></svg></button>
+          <button id="mbBack" class="mb-btn" type="button" title="10 san geri (←)" aria-label="10 saniyə geri"><svg class="i"><use href="#i-rew"/></svg><small>10</small></button>
+          <button id="mbFwd" class="mb-btn" type="button" title="10 san irəli (→)" aria-label="10 saniyə irəli"><svg class="i"><use href="#i-ff"/></svg><small>10</small></button>
+          <span id="mbTime" class="mb-time">0:00</span>
+          <div class="mb-track"><input id="mbSeek" type="range" min="0" max="1000" step="1" value="0" aria-label="Filmin vaxtı" /><i id="mbFill"></i></div>
+          <span id="mbDur" class="mb-time">0:00</span>
+          <button id="mbCount" class="mb-chip" type="button" title="Hər ikinizdə 3-2-1, sonra film başlayır"><svg class="i"><use href="#i-timer"/></svg>3·2·1</button>
+        </div>
+        <div id="osd" class="osd hidden" aria-live="polite"></div>
+        <div id="countdown" class="countdown hidden" aria-live="assertive"><b id="cdNum">3</b><span id="cdText">Hazır olun</span></div>
 
         <div id="placeholder" class="placeholder">
           <div class="ph-card">
@@ -142,7 +197,11 @@
         </div>
 
         <div id="reactLayer" class="react-layer" aria-hidden="true"></div>
+        <canvas id="fx" class="fx hidden" aria-hidden="true"></canvas>
         <div id="toasts" class="toasts" aria-live="polite"></div>
+        <form id="quickChat" class="quick-chat hidden" autocomplete="off">
+          <input id="quickInput" maxlength="2000" placeholder="Mesaj yaz… (Enter göndər, Esc bağla)" aria-label="Tez mesaj" />
+        </form>
       </div>
 
       <!-- Üst panel -->
@@ -162,6 +221,17 @@
             </button>
             <div id="qualityPop" class="popover down hidden" role="dialog" aria-label="Bağlantı məlumatı">
               <dl id="qualityList" class="stats"></dl>
+            </div>
+          </div>
+          <div class="pop-wrap">
+            <button id="settingsBtn" class="icon-btn ghost" type="button" aria-expanded="false" aria-controls="settingsPop" title="Görünüş" aria-label="Görünüş ayarları">
+              <svg class="i"><use href="#i-sliders"/></svg>
+            </button>
+            <div id="settingsPop" class="popover down settings-pop hidden" role="dialog" aria-label="Görünüş">
+              <div class="sp-title">Mövzu</div>
+              <div id="themeList" class="theme-list"></div>
+              <label class="switch"><input id="ambientCheck" type="checkbox" /><i></i><span>Ambient işıq <small>filmin rəngləri kənarlara</small></span></label>
+              <label class="switch"><input id="fxCheck" type="checkbox" checked /><i></i><span>Böyük reaksiyalar <small>konfeti, ürək yağışı</small></span></label>
             </div>
           </div>
           <button id="camsToggle" class="icon-btn ghost" type="button" aria-pressed="true" title="Kameraları göstər/gizlət (K)" aria-label="Kameraları göstər/gizlət">
@@ -240,11 +310,19 @@
     <!-- Çat paneli -->
     <aside id="chat" class="chat" aria-label="Çat">
       <div class="chat-head">
-        <span>Çat</span>
+        <div class="ch-peer">
+          <span id="chatPeerAvatar" class="avatar sm">?</span>
+          <div><b id="chatPeerName">Partner</b><small id="chatPeerStatus">gözlənilir</small></div>
+        </div>
         <button id="chatClose" class="icon-btn ghost" type="button" aria-label="Çatı bağla"><svg class="i"><use href="#i-x"/></svg></button>
       </div>
       <ul id="messages" class="messages"></ul>
+      <div id="typing" class="typing hidden"><span class="dots"><i></i><i></i><i></i></span><span id="typingText">yazır…</span></div>
       <form id="chatForm" class="chat-form">
+        <div class="pop-wrap">
+          <button id="emojiBtn" class="icon-btn ghost" type="button" aria-expanded="false" aria-controls="emojiPop" title="Emoji" aria-label="Emoji seç"><svg class="i"><use href="#i-smile"/></svg></button>
+          <div id="emojiPop" class="popover up-left emoji-pop hidden" role="dialog" aria-label="Emoji"></div>
+        </div>
         <input id="chatInput" maxlength="2000" placeholder="Mesaj yaz…" autocomplete="off" aria-label="Mesaj" />
         <button class="icon-btn primary" type="submit" aria-label="Göndər"><svg class="i"><use href="#i-send"/></svg></button>
       </form>
@@ -282,9 +360,13 @@
           <input id="filmUrl" placeholder="Sayt ünvanı və ya axtarış — məs. youtube.com" spellcheck="false" />
           <button class="btn primary" type="submit">Aç və paylaş</button>
         </form>
-        <div class="film-quick">
-          <button type="button" class="chip" data-url="https://www.google.com/">Google</button>
-          <button type="button" class="chip" data-url="https://www.youtube.com/">YouTube</button>
+        <div class="film-lib">
+          <div class="fl-title"><svg class="i"><use href="#i-star"/></svg>Əlfəcinlər <small>— filmdə ⭐ ilə əlavə et</small></div>
+          <div id="bmList" class="bm-grid"></div>
+          <div id="histWrap" class="hidden">
+            <div class="fl-title"><svg class="i"><use href="#i-clock"/></svg>Son açılanlar</div>
+            <div id="histList" class="hist-list"></div>
+          </div>
         </div>
         <p class="hint">Netflix, Disney+ kimi DRM-li saytlar heç bir paylaşımda görünmür (qara ekran) — bu, onların qorumasıdır.</p>
       </div>
@@ -310,7 +392,12 @@
         <dt><kbd>F</kbd></dt><dd>Tam ekran</dd>
         <dt><kbd>R</kbd></dt><dd>Reaksiya paneli</dd>
         <dt><kbd>1</kbd>–<kbd>8</kbd></dt><dd>Sürətli reaksiya (Numpad da olar)</dd>
+        <dt><kbd>9</kbd> <kbd>0</kbd></dt><dd>Konfeti / ürək yağışı</dd>
+        <dt><kbd>D</kbd></dt><dd>Partnyoru dürt 👉</dd>
+        <dt><kbd>Enter</kbd></dt><dd>Film üstündə tez mesaj</dd>
         <dt><kbd>P</kbd></dt><dd>Kamera ↔ film yer dəyiş</dd>
+        <dt><kbd>Space</kbd></dt><dd>Filmi oynat / dayandır (hər ikiniz)</dd>
+        <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>10 san geri / irəli</dd>
         <dt><kbd>K</kbd></dt><dd>Kameraları gizlət</dd>
         <dt><kbd>N</kbd></dt><dd>Səs bildirişləri</dd>
         <dt><kbd>?</kbd></dt><dd>Bu siyahı</dd>
