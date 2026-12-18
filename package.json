@@ -14,7 +14,7 @@
   "scripts": {
     "start": "electron .",
     "vendor": "node -e \"require('fs').copyFileSync(require.resolve('peerjs/dist/peerjs.min.js'),'src/vendor/peerjs.min.js')\"",
-    "vendor:nostr": "npm i --no-save @noble/curves@1.9.7 esbuild@0.28.2 && esbuild tools/nostr-crypto.entry.js --bundle --minify --format=iife --target=chrome120 --legal-comments=inline --outfile=src/vendor/nostr-crypto.min.js",
+    "vendor:nostr": "npm i --no-save --no-audit --no-fund @noble/curves@1.9.7 @noble/hashes@1.8.0 esbuild@0.28.2 && esbuild tools/nostr-crypto.entry.js --bundle --minify --format=iife --target=chrome120 --legal-comments=inline --outfile=src/vendor/nostr-crypto.min.js",
     "dist": "electron-builder --win nsis --x64 --publish never",
     "test": "node tests/run.js",
     "test:unit": "node --test tests/unit/*.test.js",
