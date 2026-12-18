@@ -16,6 +16,7 @@ const SUITES = {
   social: { file: 'social.e2e.js', about: 'Avatar, mövzu, typing/oxundu, ürəklər, son otaqlar' },
   reconnect: { file: 'reconnect.e2e.js', about: 'Qopma/bərpa, host çıxanda təhvil, rədd' },
   signal: { file: 'signal.e2e.js', about: 'Ehtiyat siqnal (Nostr): server ölü / relay-lər ölü / qarışıq' },
+  security: { file: 'security.e2e.js', about: 'Təsdiqsiz mesajlar, partnyor idarəsi, çat HTML, Nostr saxta/köhnə/təkrar hadisələr' },
   kino: { file: 'kino.e2e.js', electron: true, about: 'Electron: Kino brauzeri, pleyer, bərpa, diaqnostika, yeniləmə' },
   hidpi: { file: 'hidpi.e2e.js', electron: true, extra: true, about: 'Electron: HiDPI tam ekranda siçan (WP_DSF=2.5, böyük ekran)' },
 };

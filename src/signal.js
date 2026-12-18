@@ -38,6 +38,9 @@
   const cfg = { real: REAL, relays: RELAYS.slice(), delay: {} }; // testlər dəyişə bilir (WPSignal._test)
 
   let room = '';
+  const EVENT_CACHE_MAX = 2000;
+  // Qəbul edilən/atılan Nostr hadisələri (diaqnostika və testlər üçün; məzmun saxlanmır)
+  const rx = { ok: 0, dup: 0, old: 0, bad: 0, cache: 0 };
   const statusCbs = new Set();
   const status = { server: false, relays: 0, total: RELAYS.length };
   function setStatus(patch) {
@@ -284,20 +287,25 @@
       this.updateStatus();
     }
     async onEvent(ev) {
-      if (!ev || typeof ev.id !== 'string' || ev.kind !== KIND || typeof ev.content !== 'string' || !this.keys) return;
-      if (this.events.has(ev.id) || (this.me && ev.pubkey === this.me.pk)) return;
+      if (!ev || typeof ev.id !== 'string' || ev.id.length > 128 || ev.kind !== KIND || typeof ev.content !== 'string' || ev.content.length > 65536 || !this.keys) { rx.bad++; return; }
+      if (this.me && ev.pubkey === this.me.pk) return; // öz hadisəmiz relay-dən geri gəldi
+      if (this.events.has(ev.id)) { rx.dup++; return; }
       const now = Date.now();
       this.events.set(ev.id, now);
       if (this.events.size > 500) for (const [k, t] of this.events) if (now - t > 120000) this.events.delete(k);
+      // Relay spam göndərsə belə yaddaş məhduddur: ən köhnələr silinir
+      if (this.events.size > EVENT_CACHE_MAX) for (const k of this.events.keys()) { this.events.delete(k); if (this.events.size <= EVENT_CACHE_MAX) break; }
+      rx.cache = this.events.size;
       // Köhnə/təkrar hadisələr atılır (saat fərqi üçün 30 san ehtiyat)
-      if (!Number.isFinite(ev.created_at) || ev.created_at > now / 1000 + 120 || ev.created_at < this.startedAt / 1000 - 30) return;
+      if (!Number.isFinite(ev.created_at) || ev.created_at > now / 1000 + 120 || ev.created_at < this.startedAt / 1000 - 30) { rx.old++; return; }
       let items;
       try {
         const [iv, ct] = ev.content.split('.');
         const plain = await subtle.decrypt({ name: 'AES-GCM', iv: unb64(iv) }, this.keys.key, unb64(ct));
         items = JSON.parse(dec.decode(plain));
-      } catch { return; } // başqa otaq / saxta
-      if (!Array.isArray(items) || this.closed) return;
+      } catch { rx.bad++; return; } // başqa otaq / saxtalaşdırılmış
+      if (!Array.isArray(items) || this.closed) { rx.bad++; return; }
+      rx.ok++;
       for (const it of items.slice(0, 64)) this.onItem(it, ev.created_at);
     }
     onItem(it, at) {
@@ -438,6 +446,7 @@
     peerOptions: () => ({ host: HOST, port: 443, secure: true, path: '/', key: 'peerjs' }),
     setRoom: (r) => { room = typeof r === 'string' ? r : ''; },
     status: () => ({ ...status, nostr: !!(C && subtle) }),
+    counters: () => ({ ...rx }),
     onStatus: (cb) => { statusCbs.add(cb); return () => statusCbs.delete(cb); },
     // Yalnız avtomatik testlər üçün: serveri "söndürmək" və ya relay siyahısını dəyişmək
     _test: (o) => { if (o && 'real' in o) cfg.real = o.real; if (o && Array.isArray(o.relays)) cfg.relays = o.relays.slice(); if (o && o.delay && typeof o.delay === 'object') cfg.delay = { ...o.delay }; },
