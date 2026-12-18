@@ -105,8 +105,8 @@ input { font: inherit; color: var(--text); }
 /* ==========================================================================
    Otaq / Kinoteatr
    ========================================================================== */
-.room { display: flex; height: 100%; background: #000; }
-.theater { position: relative; flex: 1; min-width: 0; overflow: hidden; background: #000; }
+.room { display: flex; height: 100%; background: #000; overflow: clip; } /* gizli çat paneli fokus alanda səhifə yana sürüşməsin */
+.theater { position: relative; flex: 1; min-width: 0; overflow: clip; background: #000; }
 .stage { position: absolute; inset: 0; }
 #stageVideo { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
 
@@ -352,3 +352,73 @@ kbd { display: inline-block; min-width: 26px; padding: 3px 7px; border-radius: 7
   .room.chat-open #shareLabel { display: none; }
   .room.chat-open .ctl.share { padding: 0 14px; }
 }
+
+/* ==========================================================================
+   v1.2 — Google Meet tərzi səhnə, kamera ölçüsü, Kino brauzeri
+   ========================================================================== */
+.avatar.xxl { width: 160px; height: 160px; font-size: 64px; }
+.stage-avatar { position: absolute; inset: 0; display: grid; place-items: center; z-index: 1;
+  background: radial-gradient(60% 60% at 50% 45%, rgba(217, 54, 62, 0.10), transparent 70%), #07070a; }
+.stage-avatar .avatar { transition: box-shadow .2s; }
+.stage.speaking .stage-avatar .avatar { box-shadow: 0 0 0 4px var(--ok), 0 0 40px rgba(34, 197, 94, .35); }
+.stage-label { position: absolute; left: 20px; bottom: 104px; z-index: 3; display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 12px; border-radius: 10px; font-size: 14px; font-weight: 600; background: rgba(0, 0, 0, 0.55);
+  -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); transition: box-shadow .2s, bottom .35s var(--ease); }
+.stage.speaking .stage-label { box-shadow: 0 0 0 2px var(--ok); }
+body.idle .stage-label { bottom: 24px; }
+
+/* Partnyorun kamerası: ölçüsü dartılaraq dəyişir, klikdə film ilə yer dəyişir */
+#remoteTile { width: var(--tile-w, 320px); cursor: pointer; }
+#remoteTile.pinned video { object-fit: contain; background: #000; }
+#remoteTile.resizing { transition: none; user-select: none; }
+.tile-swap { position: absolute; top: 8px; left: 8px; display: grid; place-items: center; width: 28px; height: 28px;
+  border-radius: 8px; background: rgba(0, 0, 0, 0.55); opacity: 0; transition: opacity .15s; }
+.tile-swap .i { width: 16px; height: 16px; }
+.resize-grip { position: absolute; left: 0; bottom: 0; width: 22px; height: 22px; cursor: nesw-resize; z-index: 2;
+  opacity: 0; transition: opacity .15s;
+  background: linear-gradient(225deg, transparent 50%, rgba(255, 255, 255, .85) 50%, rgba(255, 255, 255, .85) 58%,
+    transparent 58%, transparent 68%, rgba(255, 255, 255, .85) 68%, rgba(255, 255, 255, .85) 76%, transparent 76%); }
+#remoteTile:hover .tile-swap, #remoteTile:hover .resize-grip, #remoteTile.resizing .resize-grip { opacity: 1; }
+#localTile { width: 176px; }
+
+/* Kino brauzeri: səhnənin üstündə ünvan paneli (paylaşan tərəf) */
+.stage.film-ctl #stageVideo { cursor: default; }
+.film-bar { position: absolute; top: 64px; left: 16px; z-index: 5; display: flex; align-items: center; gap: 2px;
+  width: min(620px, calc(100% - 32px - var(--tile-w, 320px))); min-width: 300px; padding: 4px;
+  border-radius: 14px; background: var(--surface); border: 1px solid var(--line);
+  -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
+.film-bar .icon-btn { width: 34px; height: 34px; border-radius: 9px; }
+.film-bar .icon-btn .i { width: 17px; height: 17px; }
+#fbReload.spin .i { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.fb-form { flex: 1; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; margin: 0 4px;
+  border-radius: 9px; background: rgba(255, 255, 255, 0.06); min-width: 0; }
+.fb-form .i { width: 15px; height: 15px; opacity: .6; }
+.fb-form input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; font-size: 13px; }
+.fb-kbd { flex: none; padding: 4px 8px; margin-right: 2px; border-radius: 8px; font-size: 12px; white-space: nowrap;
+  background: rgba(242, 193, 78, 0.16); color: var(--gold); border: 1px solid rgba(242, 193, 78, 0.35); }
+/* Filmi idarə edərkən səhnə üst/alt panellərin altında qalmasın: saytın axtarış qutusu və pleyer düymələri klikə açıq olsun */
+.stage.film-ctl #stageVideo { position: absolute; top: 112px; height: calc(100% - 204px); }
+
+/* Seçicidə Kino tabı */
+.film-panel { display: flex; flex-direction: column; gap: 14px; min-height: 160px; padding: 4px 2px; }
+.film-lead { margin: 0; color: var(--muted); line-height: 1.55; }
+.film-lead b { color: var(--text); }
+.film-form { display: flex; gap: 10px; }
+.film-form input { flex: 1; height: 46px; padding: 0 14px; border-radius: 12px; background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--line); outline: 0; }
+.film-form input:focus { border-color: var(--accent-hi); }
+.film-form .btn { height: 46px; padding: 0 20px; white-space: nowrap; }
+.film-form.busy { opacity: .55; pointer-events: none; }
+.film-quick { display: flex; gap: 8px; flex-wrap: wrap; }
+
+@media (max-width: 860px) {
+  #remoteTile { width: min(var(--tile-w, 320px), 46vw); }
+  #localTile { width: 120px; }
+  .film-bar { width: calc(100% - 32px); top: 58px; }
+  .stage.film-ctl #stageVideo { top: 106px; height: calc(100% - 186px); }
+  .stage-label { bottom: 84px; }
+}
+
+.status.retry { cursor: pointer; }
+.status.retry:hover { background: rgba(255, 255, 255, 0.12); }

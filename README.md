@@ -21,9 +21,29 @@ Windows üçün quraşdırıcı (`.exe`), heç bir server qurmağa ehtiyac yoxdu
 2. Hər ikiniz adınızı və **eyni kodu** yazıb **Otağa qoşul** sıxırsınız.
 3. Otağı ilk açan (**otaq sahibi**) partnyor üçün **"… qoşulmaq istəyir"** pəncərəsi görür → **Qəbul et**.
    Bir dəfə qəbul edilən cihaz yadda qalır — növbəti dəfə təsdiq soruşulmur.
-4. Filmi oynadan tərəf **Ekranı paylaş** → filmin pəncərəsini (VLC, brauzer…) və ya bütün ekranı seç.
-   - **"Sistem səsini də paylaş"** açıq qalsın — filmin səsi belə gedir.
-5. Film başlayanda idarəetmə paneli 3 saniyə sonra gizlənir, siçanı tərpətsən geri gəlir.
+4. Heç nə paylaşılmayanda bu adi görüntülü zəngdir (Google Meet kimi): **partnyorun kamerası tam ekranda**, səninki küncdə.
+5. Filmi oynadan tərəf **Ekranı paylaş** sıxır. Seçicidə üç yol var:
+   - 🎬 **Kino brauzeri** (tövsiyə olunur, saytdakı filmlər üçün) — ünvanı yaz (məs. `youtube.com`) və ya axtarış sözü yaz → **Aç**. Sayt tətbiqin daxilində, gizli pəncərədə açılır və birbaşa paylaşılır (aşağıya bax).
+   - 🖥️ **Pəncərələr** / **Ekranlar** — VLC, oyun və s. üçün. **"Sistem səsini də paylaş"** açıq qalsın (yalnız Windows).
+6. Film başlayanda idarəetmə paneli 3 saniyə sonra gizlənir, siçanı tərpətsən geri gəlir.
+
+### 🎬 Kino brauzeri — film arxa fonda dayanmır
+Adi brauzerdə filmi tam ekran edib `Alt+Tab` ilə tətbiqə qayıdanda sayt "pəncərə gizləndi" siqnalı alır və filmi dayandırır.
+Kino brauzerində bu problem yoxdur:
+- Sayt **heç vaxt "gizli" olduğunu bilmir** (`document.hidden`, `visibilitychange`, `blur` bloklanır) və arxa fonda yavaşlatma söndürülüb — tətbiq kiçildilsə də film oynayır.
+- Filmi **birbaşa səhnədən idarə edirsən**: klik, siçan təkəri, klaviatura (Space, oxlar, axtarış qutusuna yazmaq) sayta ötürülür.
+  Səhnəyə klik edəndə ünvan panelində **⌨️ Filmdə** görünür; klaviaturanı tətbiqə qaytarmaq üçün kənara klik et.
+- Yuxarıdakı panel: geri / irəli / yenilə / ünvan sətri / **ayrıca pəncərədə aç** (saytı birbaşa öz pəncərəsində idarə etmək üçün) / bağla.
+- Yalnız **filmin səsi** gedir — sistem səsi, bildirişlər, partnyorun səsi qarışmır. Linux/macOS-da da səslə işləyir.
+- Görüntü 1600×900 / 30 fps; partnyorda keyfiyyət ilk 2-3 saniyədə qalxır.
+- Kino ayrıca, təcrid olunmuş sessiyadır: sayt kamera/mikrofon/ekran ala bilməz, yükləmə və popup bloklanır, tətbiqin API-sinə çıxışı yoxdur.
+  Sayta bir dəfə daxil olsan (YouTube və s.), giriş növbəti dəfə yadda qalır.
+
+### 📹 Kamera və "yer dəyiş"
+- Paylaşım zamanı film səhnədə, partnyorun kamerası sağ üstdə. **Kameranın üzərinə klik et** (və ya `P`) — kamera böyük ekrana, film kiçik pəncərəyə keçir. Yenə klik → geri.
+- Kamera pəncərəsini **sol aşağı küncündən dartıb böyüt/kiçilt** — ölçü yadda qalır.
+- Kamera 720p/30 fps tutulur: heç nə paylaşılmayanda (və ya partnyor sənin kamerani böyüdəndə) ~2 Mbps tam keyfiyyət,
+  film gedəndə isə filmə yer açmaq üçün avtomatik 360p/20 fps-ə endirilir.
 
 ### ⌨️ Qısayollar (`?` ilə tətbiqdə də görünür)
 
@@ -35,10 +55,13 @@ Windows üçün quraşdırıcı (`.exe`), heç bir server qurmağa ehtiyac yoxdu
 | `C` | Çat |
 | `F` (və ya səhnəyə iki klik) | Tam ekran |
 | `R` | Reaksiya paneli |
-| `1`–`8` | Reaksiya göndər: 😂 ❤️ 😮 😢 👏 🔥 🍿 😱 |
+| `1`–`8` (yuxarı sıra və ya Numpad) | Reaksiya göndər: 😂 ❤️ 😮 😢 👏 🔥 🍿 😱 |
+| `P` | Partnyorun kamerası ⇄ film (yer dəyiş) |
 | `K` | Kamera pəncərələrini gizlət/göstər |
 | `N` | Səs bildirişlərini aç/bağla |
 | `Esc` | Pəncərəni / paneli bağla |
+
+> Kino brauzerində səhnəyə klik etmisənsə, düymələr filmə gedir (⌨️ Filmdə). Qısayollar üçün əvvəl kənara klik et.
 
 ### Digər imkanlar
 - **Reaksiyalar** — emoji hər iki ekranda film üzərində uçur.
@@ -48,11 +71,12 @@ Windows üçün quraşdırıcı (`.exe`), heç bir server qurmağa ehtiyac yoxdu
 - Çat bağlı olanda yeni mesaj **bildiriş** kimi görünür, 💬 düyməsində oxunmamış sayı.
 
 ### Məsləhətlər
-- **Filmi tam ekran oynatma** — pəncərə rejimində oynat, tətbiq onu tutur; izləyən tərəf öz tətbiqində `F` ilə tam ekran edir.
+- **Saytdakı film üçün Kino brauzerini işlət** — iki proqramı üst-üstə qoymağa ehtiyac qalmır.
+- Pəncərə paylaşanda **filmi tam ekran oynatma** — pəncərə rejimində oynat, tətbiq onu tutur; izləyən tərəf öz tətbiqində `F` ilə tam ekran edir.
 - **Başqa proqramların səsini söndür** (Spotify, bildirişlər) — sistem səsi bütövlükdə paylaşılır.
 - Partnyor öz səsini exo kimi eşidirsə: paylaşan tərəf **qulaqlıq** taxsın və partnyor səsini bir az azaltsın.
   Tətbiq öz səsini sistem səsindən çıxarmağı xahiş edir (`restrictOwnAudio`); sistem bunu dəstəkləmirsə, çatda xəbərdarlıq görəcəksən.
-- **Netflix, Disney+, Prime** kimi DRM-li xidmətlər ekran paylaşımında **qara ekran** göstərir — bu, onların qorumasıdır.
+- **Netflix, Disney+, Prime** kimi DRM-li xidmətlər ekran paylaşımında **qara ekran** göstərir, Kino brauzerində isə ümumiyyətlə oynamaya bilər — bu, onların qorumasıdır.
 
 ## ⚙️ Necə işləyir
 
@@ -65,10 +89,12 @@ Windows üçün quraşdırıcı (`.exe`), heç bir server qurmağa ehtiyac yoxdu
 
 - Otaq kodu → `wparty-v1-<kod>` ID-si. İlk gələn bu ID-ni tutur (**host**), ikinci gələn ona qoşulur (**qonaq**).
   Üçüncü şəxs "otaq doludur" mesajı alır. Host çıxsa, qonaq avtomatik host olur və partnyor geri qayıdanda yenidən qoşulur.
-- Wi-Fi düşsə: ölü bağlantı 15 san ərzində aşkarlanır, yenidən qoşulma artan fasilələrlə (1.5 → 30 san) avtomatik olur;
-  kamera/ekran zəngi düşsə, data bağlantısı sağ olduqca özü bərpa olunur.
+- Server 10 san ərzində cavab verməsə (məs. 5 GHz Wi-Fi-da bağlantı "asılı" qalanda), əlaqə kəsilib yenidən qurulur — əvvəl bu, səhv vermədən sonsuz gözləyə bilirdi.
+  Yenidən cəhd 1 → 2 → 4 → 8 → 15 san fasilə ilə olur; statusda geri sayım görünür, **statusa klik** dərhal yenidən cəhd edir.
+  Wi-Fi/şəbəkə dəyişəndə (2.4 ↔ 5 GHz, mobil internet) gözləmədən dərhal yenidən qoşulur.
+- Wi-Fi düşsə: ölü bağlantı 15 san ərzində aşkarlanır; kamera/ekran zəngi düşsə, data bağlantısı sağ olduqca özü bərpa olunur.
 - Birbaşa bağlantı qurula bilməsə (CGNAT, mobil internet), PeerJS-in pulsuz **TURN** serverləri avtomatik istifadə olunur.
-- Ekran: 1080p/30fps-ə qədər, ~6 Mbps, `contentHint = motion`; film səsi **Opus stereo, 256 kbps**.
+- Ekran: 1080p/30fps-ə qədər, ~6 Mbps, `contentHint = motion`, başlanğıc bitrate 2.5 Mbps (keyfiyyət dərhal yüksək olur); film səsi **Opus stereo, 256 kbps**.
 
 ## 🔒 Təhlükəsizlik
 
@@ -80,6 +106,7 @@ Windows üçün quraşdırıcı (`.exe`), heç bir server qurmağa ehtiyac yoxdu
 | Electron | `contextIsolation`, `sandbox`, Node API yoxdur, sərt CSP, DevTools quraşdırılmış versiyada bağlı, naviqasiya/yönləndirmə/webview/yeni pəncərə bloklanır |
 | IPC | Yalnız öz səhifəmizdən gələn sorğular; ekran yalnız seçicidə göstərilən mənbədən, seçimdən 15 san ərzində, bir dəfə tutulur |
 | İcazələr | Yalnız kamera/mikrofon, ekran, tam ekran, kopyalama — və yalnız tətbiqin öz səhifəsinə |
+| Kino brauzeri | Ayrı sessiya (`persist:film`), `sandbox`, Node/API yoxdur; yalnız `http(s)`; kamera/mikrofon/ekran/yükləmə/popup bloklanır; siçan/klaviatura ötürülməsi main-də yoxlanılır (tip, koordinat, limit) |
 | Electron fuses | `RunAsNode`, `NODE_OPTIONS`, `--inspect` söndürülüb; ASAR bütövlüyü yoxlanılır, tətbiq yalnız ASAR-dan yüklənir |
 | CI | Action-lar commit SHA ilə bərkidilib, build job-u yalnız oxuma icazəsi ilə işləyir, PeerJS faylının hash-i npm paketi ilə yoxlanılır |
 
@@ -97,8 +124,8 @@ npm run dist         # dist/WatchParty-Setup-<versiya>.exe (Windows-da və ya wi
 ```
 
 ### Yeni versiya buraxmaq
-1. `package.json`-da `version`-u artır (məs. `1.1.1`), commit və push et.
-2. GitHub-da **Releases → Draft a new release** → yeni tag yaz (`v1.1.1`) → **Publish release**.
+1. `package.json`-da `version`-u artır (məs. `1.2.0`), commit və push et.
+2. GitHub-da **Releases → Draft a new release** → yeni tag yaz (`v1.2.0`) → **Publish release**.
 3. GitHub Actions Windows-da `.exe`-ni build edib həmin Release-ə avtomatik əlavə edir (~5-10 dəq,
    `.github/workflows/build.yml`).
 
@@ -112,8 +139,9 @@ Beləliklə partnyor telefondan və ya Linux/macOS-dan da qoşula bilər (telefo
 
 | Fayl | Rolu |
 |---|---|
-| `main.js` | Electron main: pəncərə, icazələr, ekran seçicisi, `setDisplayMediaRequestHandler` (sistem səsi), IPC yoxlaması |
-| `preload.js` | Renderer-ə yalnız `getSources` / `selectSource` açır |
+| `main.js` | Electron main: pəncərə, icazələr, ekran seçicisi, Kino brauzeri, `setDisplayMediaRequestHandler` (sistem səsi / tab səsi), IPC yoxlaması |
+| `preload.js` | Renderer-ə yalnız ekran seçicisi və Kino idarəsi API-sini açır |
+| `film-guard.js` | Kino brauzerinin preload-u: saytdan "gizli pəncərə" siqnallarını gizlədir (API açmır) |
 | `src/app.js` | Otaq məntiqi, təsdiq, WebRTC zəngləri, ekran paylaşımı, çat, reaksiyalar, keyfiyyət, qısayollar |
 | `src/index.html`, `src/style.css` | UI (kinoteatr teması) |
 | `src/vendor/peerjs.min.js` | PeerJS 1.5.5 (MIT) |
