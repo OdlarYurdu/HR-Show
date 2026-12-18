@@ -31,7 +31,14 @@ function fitFilm() {
 function setupFilmSession() {
   const fs = session.fromPartition(FILM_PARTITION);
   // "Electron" yazısı olan user-agent bəzi saytlarda bloklanır — adi Chrome kimi görünürük
-  fs.setUserAgent(app.userAgentFallback.replace(/ (?:Electron|Synpeer)\/\S+/gi, ''));
+  chromeUA = app.userAgentFallback.replace(/ (?:Electron|Synpeer)\/\S+/gi, '');
+  fs.setUserAgent(chromeUA);
+  // Giriş səhifəsinə gedən sorğular: Firefox başlığı, Chromium-a məxsus "client hints" başlıqları olmadan
+  fs.webRequest.onBeforeSendHeaders({ urls: [`https://${GOOGLE_LOGIN_HOST}/*`] }, (d, cb) => {
+    const h = { ...d.requestHeaders, 'User-Agent': firefoxUA() };
+    for (const k of Object.keys(h)) if (/^sec-ch-ua/i.test(k)) delete h[k];
+    cb({ requestHeaders: h });
+  });
   // Saytlara kamera/mikrofon/bildiriş/yer və s. verilmir — yalnız tam ekran
   fs.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'fullscreen'));
   fs.setPermissionCheckHandler((_wc, permission) => permission === 'fullscreen');
@@ -85,6 +92,7 @@ function showFilm() {
     film.setFocusable(true);
     film.setSkipTaskbar(false);
     if (filmBounds) film.setBounds(filmBounds);
+    else centerOnWin(film); // ilk dəfə göstərilir
     filmParked = false;
   } else if (!film.isVisible() && winAlive()) {
     // ilk dəfə: əsas pəncərənin ortasında
@@ -94,6 +102,29 @@ function showFilm() {
   film.show();
   film.focus();
   sendFilmState();
+}
+
+function centerOnWin(film) {
+  if (!winAlive()) { film.center(); return; }
+  const b = S.win.getBounds(), f = film.getBounds();
+  film.setPosition(Math.round(b.x + (b.width - f.width) / 2), Math.round(b.y + (b.height - f.height) / 2));
+}
+
+// ---- Google girişi ----
+// Google daxili brauzerlərdə (Electron) girişi "brauzer təhlükəsiz deyil" deyə bloklayır. Yalnız giriş
+// səhifəsində (accounts.google.com) Kino özünü Firefox kimi təqdim edir; YouTube və digər saytlar adi Chrome-u görür.
+const GOOGLE_LOGIN_HOST = 'accounts.google.com';
+// Firefox hər 4 həftədən bir yeni versiya çıxarır — köhnə görünməmək üçün versiya tarixdən hesablanır (128 = iyul 2024)
+const firefoxUA = () => {
+  const v = 128 + Math.max(0, Math.floor((Date.now() - Date.UTC(2024, 6, 9)) / (28 * 864e5)));
+  const os = process.platform === 'win32' ? 'Windows NT 10.0; Win64; x64' : process.platform === 'darwin' ? 'Macintosh; Intel Mac OS X 10.15' : 'X11; Linux x86_64';
+  return `Mozilla/5.0 (${os}; rv:${v}.0) Gecko/20100101 Firefox/${v}.0`;
+};
+let chromeUA = '';
+const isLoginUrl = (u) => { try { return new URL(u).hostname === GOOGLE_LOGIN_HOST; } catch { return false; } };
+function loginUserAgent(wc, url) {
+  const want = isLoginUrl(url) ? firefoxUA() : chromeUA;
+  if (want && wc.getUserAgent() !== want) wc.setUserAgent(want);
 }
 
 let vpTimer = null;
@@ -149,7 +180,7 @@ function ensureFilm() {
     media.stopMediaPoll();
     sendFilmState();
   });
-  wc.on('did-navigate', media.resetFrame);
+  wc.on('did-navigate', media.onNavigated);
   // Saytın "tam ekran"ı səhifənin ölçüsünü dəyişə bilər — kliklər üçün real ölçünü yenilə
   for (const ev of ['did-finish-load', 'enter-html-full-screen', 'leave-html-full-screen']) {
     wc.on(ev, () => { refreshViewport(); setTimeout(refreshViewport, 300); setTimeout(refreshViewport, 1000); });
@@ -163,6 +194,15 @@ function ensureFilm() {
   wc.on('responsive', () => diag.log('K', 'səhifə yenə cavab verir'));
   wc.on('enter-html-full-screen', () => diag.log('K', 'tam ekran', film.getContentSize()));
   wc.on('leave-html-full-screen', () => diag.log('K', 'tam ekrandan çıxdı'));
+  wc.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) loginUserAgent(wc, e.url); });
+  // Pəncərə əvvəldən həqiqətən "görünür", sadəcə ekranın kənarındadır. Beləcə sayt (YouTube) üçün
+  // document.hidden/visibilityState-i saxtalaşdırmağa ehtiyac qalmır — YouTube belə dəyişiklikləri
+  // robot əlaməti kimi görüb videonu ilk dəqiqədə dayandıra bilir.
+  film.setSkipTaskbar(true);
+  film.setFocusable(false);
+  film.setPosition(-32000, -32000);
+  film.showInactive();
+  filmParked = true;
   filmVP = null;
   vpTimer = setInterval(refreshViewport, 5000);
   media.startMediaPoll();
@@ -252,4 +292,4 @@ function diagInfo() {
   return { size: S.film.getContentSize(), viewport: filmVP, q: filmQ, host: diag.hostOf(S.film.webContents.getURL()), parked: filmParked };
 }
 
-module.exports = { setupFilmSession, filmState, open, nav, setAdblock, forwardInput, toInputEvent, diagInfo };
+module.exports = { firefoxUA, isLoginUrl, setupFilmSession, filmState, open, nav, setAdblock, forwardInput, toInputEvent, diagInfo };

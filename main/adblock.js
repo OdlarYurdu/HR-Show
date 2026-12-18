@@ -41,13 +41,53 @@ async function fetchText(url) {
   return { text: () => text };
 }
 
-// Bloklanan sorğuları saymaq üçün onBeforeRequest-i bükürük
+// Skriptlet (uBO scriptlets) inyeksiyası — Ghostery-nin iki xətası düzəldilir:
+//  1) Hər skriptlet ayrıca, qlobal skript kimi icra olunurdu. İçindəki köməkçi funksiyalar (proxyApplyFn,
+//     safeSelf) qlobal olur və növbəti skriptlet əvvəlkinin funksiyasını əvəz edir — nəticədə
+//     Function.prototype.toString sonsuz rekursiyaya düşür ("Maximum call stack size exceeded"). YouTube-un
+//     robot yoxlaması funksiyaların mətnini oxuyur, xəta alır və video ilk dəqiqədə dayanır.
+//     uBO-da olduğu kimi, hər skriptlet öz funksiya sahəsində (IIFE) icra olunur.
+//  2) Hər çərçivənin (iframe-lər daxil) sorğusu event.sender.executeJavaScript ilə ƏSAS səhifədə icra olunurdu.
+//     İndi skript məhz sorğu göndərən çərçivədə, bir sənəddə bir dəfə; CSS yalnız əsas səhifəyə.
+const isolate = (code) => `(function () {\n${code}\n})();`;
+const injected = new Set();
+function frameTarget(event, url, firstRun) {
+  const frame = event.senderFrame;
+  if (!frame) return null;
+  const key = `${event.processId}:${event.frameId}:${url}`;
+  if (firstRun) {
+    if (injected.has(key)) return null; // eyni sənəd ikinci dəfə soruşur — təkrar inyeksiya yox
+    injected.add(key);
+    if (injected.size > 500) injected.delete(injected.values().next().value);
+  }
+  const isMain = !frame.parent;
+  const target = {
+    isMain,
+    count: 0,
+    frameId: event.frameId,
+    processId: event.processId,
+    sender: {
+      insertCSS: (css, opts) => { if (isMain) event.sender.insertCSS(css, opts).catch(() => {}); },
+      executeJavaScript: (code, gesture) => { target.count++; return frame.executeJavaScript(isolate(code), gesture).catch(() => {}); },
+    },
+  };
+  return target;
+}
+
+// Bloklanan sorğuları saymaq üçün onBeforeRequest-i bükürük; skriptletlər düzgün çərçivəyə gedir
 function wrap(engine) {
   const orig = engine.onBeforeRequest;
   engine.onBeforeRequest = (details, cb) => orig(details, (result) => {
     if (result && (result.cancel || result.redirectURL)) { blockedCount += 1; onChange(); }
     cb(result);
   });
+  const inject = engine.onInjectCosmeticFilters;
+  engine.onInjectCosmeticFilters = async (event, url, msg) => {
+    const target = frameTarget(event, url, msg === undefined);
+    if (!target) return;
+    await inject(target, url, msg);
+    if (target.isMain && msg === undefined && target.count) diag.log('K', 'adblock skriptlet:', diag.hostOf(url), target.count);
+  };
   return engine;
 }
 
@@ -120,4 +160,4 @@ const state = () => ({ enabled, ready: !!blocker, blocked: blockedCount });
 // İlk açılışda siyahılar hələ yüklənirsə, Kino bir az gözləsin ki, ilk səhifə də bloklansın
 const whenReady = (ms) => Promise.race([ready, new Promise((r) => setTimeout(r, ms))]);
 
-module.exports = { init, setEnabled, resetCount, state, whenReady };
+module.exports = { init, setEnabled, resetCount, state, whenReady, _frameTarget: frameTarget, _isolate: isolate };

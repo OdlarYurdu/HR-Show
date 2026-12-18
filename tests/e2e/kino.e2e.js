@@ -9,7 +9,10 @@ const t = async (name, fn) => { if (process.env.ONLY && !BASE.includes(name) && 
 (async () => {
   const app = await electron.launch({
     executablePath: require(ROOT + '/node_modules/electron'),
-    args: ['--no-sandbox', '--use-fake-device-for-media-stream', ...electronNetArgs('localhost;127.0.0.1;kino.example.com'), '--host-resolver-rules=MAP kino.example.com 127.0.0.1', ROOT],
+    args: ['--no-sandbox', '--use-fake-device-for-media-stream', ...electronNetArgs('localhost;127.0.0.1;kino.example.com;www.youtube.com;accounts.google.com'),
+      // YouTube və Google ünvanları lokal test saytına yönəlir — real saytlara heç nə getmir
+      '--host-resolver-rules=MAP kino.example.com 127.0.0.1, MAP www.youtube.com 127.0.0.1, MAP accounts.google.com 127.0.0.1',
+      ...(process.env.WP_TEST_SPKI ? [`--ignore-certificate-errors-spki-list=${process.env.WP_TEST_SPKI}`] : []), ROOT],
     cwd: ROOT,
   });
   const filmLog = () => app.evaluate(({ BrowserWindow }) => {
@@ -270,7 +273,8 @@ const t = async (name, fn) => { if (process.env.ONLY && !BASE.includes(name) && 
   });
 
   await t('yenilə və davam et', async () => {
-    await win.evaluate(() => window.desktop.film.open('http://kino.example.com:8766/player/'));
+    // ?slow: səhifə 1.5 san gec gəlir — yeniləmə zamanı köhnə səhifə hələ ekrandadır. Bərpa ona yox, yeni səhifəyə tətbiq olunmalıdır.
+    await win.evaluate(() => window.desktop.film.open('http://kino.example.com:8766/player/?slow=1500'));
     await win.waitForFunction(() => (S.film.url || '').includes('/player/') && !S.film.loading, null, { timeout: 15000 });
     await win.waitForTimeout(1500);
     await win.waitForFunction(() => M.st && M.st.d > 100, null, { timeout: 15000 });
@@ -295,6 +299,60 @@ const t = async (name, fn) => { if (process.env.ONLY && !BASE.includes(name) && 
     ok(vMsgs === vBefore, `Partnyora əl ilə yeniləmə üçün "ilişdi" xəbəri getmir (${vMsgs})`);
   });
 
+  await t('youtube təbii', async () => {
+    // YouTube-da səhifənin brauzer funksiyalarına toxunulmur, amma pəncərə həqiqətən "görünür" sayılır
+    await win.evaluate(() => window.desktop.film.open('https://www.youtube.com:8767/player/'));
+    await win.waitForFunction(() => (S.film.url || '').includes('youtube.com') && !S.film.loading, null, { timeout: 15000 });
+    await win.waitForTimeout(800);
+    const r = await filmEval(`(() => {
+      const nat = (o, p) => { try { const d = Object.getOwnPropertyDescriptor(o, p); return !!d && String(d.get || d.value).includes('[native code]'); } catch (e) { return e.message; } };
+      return { hidden: nat(Document.prototype, 'hidden'), vs: nat(Document.prototype, 'visibilityState'), focus: nat(Document.prototype, 'hasFocus'),
+        dpr: nat(window, 'devicePixelRatio'), state: document.visibilityState, h: document.hidden };
+    })()`);
+    ok([r.hidden, r.vs, r.focus, r.dpr].every((x) => x === true), `YouTube-da (reklam bloklayıcı açıq) brauzer funksiyaları təbii qalır, toString işləyir ${JSON.stringify(r)}`);
+    await win.waitForFunction(async () => (await window.desktop.film.state()).adblock.ready, null, { timeout: 30000, polling: 500 });
+    const sl = (await win.evaluate(() => window.desktop.diag.get())).lines.filter((l) => /adblock skriptlet: www\.youtube\.com/.test(l));
+    ok(sl.length === 1, `uBO skriptletləri YouTube səhifəsinə bir dəfə düşür (${sl.map((l) => l.split(' ').pop()).join(',') || 'yoxdur'})`);
+    const ads = await filmEval("(() => { window.ytInitialPlayerResponse = { playerAds: [1], adPlacements: [1], videoDetails: { videoId: 'x' } }; const r = window.ytInitialPlayerResponse; return { ads: r.playerAds === undefined && r.adPlacements === undefined, vd: !!r.videoDetails, ts: String(window.fetch).includes('[native code]') }; })()");
+    ok(ads.ads && ads.vd && ads.ts, `Skriptletlər işləyir: reklam sahələri silinir, video məlumatı qalır, dəyişdirilmiş fetch də təbii görünür ${JSON.stringify(ads)}`);
+    ok(r.state === 'visible' && r.h === false, `Kino pəncərəsi gizli olsa da YouTube özünü görünən sayır (${r.state})`);
+    const other = await win.evaluate(() => S.film.visible);
+    ok(other === false, 'Pəncərə istifadəçiyə göstərilmir (ekranın kənarında)');
+  });
+
+  await t('donma bərpası', async () => {
+    // Bərpadan sonra video eyni yerdə donur (xəta ekranı yoxdur) — 30 san yox, ~6 san ərzində yenidən yenilənməlidir
+    const count = (w) => win.evaluate((w) => [...document.querySelectorAll('#messages li')].filter((l) => l.textContent.includes(w)).length, w);
+    const n0 = await count('ilişdi'), b0 = await count('bərpa olundu');
+    await win.evaluate(() => window.desktop.film.open('https://www.youtube.com:8767/yterr/?freeze=1'));
+    await win.waitForFunction((n) => [...document.querySelectorAll('#messages li')].filter((l) => l.textContent.includes('ilişdi')).length >= n + 1, n0, { timeout: 25000 });
+    await win.waitForFunction((b) => [...document.querySelectorAll('#messages li')].filter((l) => l.textContent.includes('bərpa olundu')).length >= b + 1, b0, { timeout: 25000 });
+    const t0 = Date.now();
+    await win.waitForFunction((n) => [...document.querySelectorAll('#messages li')].filter((l) => l.textContent.includes('ilişdi')).length >= n + 2, n0, { timeout: 20000 });
+    const sec = (Date.now() - t0) / 1000;
+    ok(sec < 12, `Bərpadan sonra donma ${sec.toFixed(1)} san ərzində tutuldu (əvvəl 30 san)`);
+    await win.waitForFunction((b) => [...document.querySelectorAll('#messages li')].filter((l) => l.textContent.includes('bərpa olundu')).length >= b + 2, b0, { timeout: 25000 });
+    await win.waitForTimeout(2500);
+    const st = await filmEval("({ loads: sessionStorage.loads, at: Number(sessionStorage.frozeAt), t: document.getElementById('v').currentTime, paused: document.getElementById('v').paused })");
+    ok(st.loads === '3' && !st.paused && st.t > st.at + 1, `Üçüncü yükləmədə video donduğu yerdən irəli gedir (${st.at.toFixed(1)} → ${st.t.toFixed(1)} san, yükləmə ${st.loads})`);
+    const d = (await win.evaluate(() => window.desktop.diag.get())).lines.join('\n');
+    ok(/pleyer xətası: Something went wrong/.test(d) && /bərpadan sonra \d+ san irəliləmir/.test(d), 'Jurnalda xətanın səbəbi yazılır');
+  });
+
+  await t('google giriş', async () => {
+    await win.evaluate(() => window.desktop.film.open('https://accounts.google.com:8767/player/'));
+    await win.waitForFunction(() => (S.film.url || '').includes('accounts.google.com') && !S.film.loading, null, { timeout: 15000 });
+    const g = await filmEval('({ ua: navigator.userAgent, uad: typeof navigator.userAgentData, host: location.hostname })');
+    ok(g.host === 'accounts.google.com' && /Firefox\/\d+\.0$/.test(g.ua) && !/Chrome|Electron/.test(g.ua) && g.uad === 'undefined', `Google giriş səhifəsində Firefox kimi: ${g.ua}`);
+    const hdr = await filmEval("fetch('/__headers').then((r) => r.json())");
+    const ch = Object.keys(hdr).filter((k) => k.startsWith('sec-ch-ua'));
+    ok(/Firefox\//.test(hdr['user-agent']) && ch.length === 0, `Giriş sorğuları Firefox başlığı ilə, Chromium client-hints olmadan (${ch.join(',') || 'yoxdur'})`);
+    await win.evaluate(() => window.desktop.film.open('https://www.youtube.com:8767/player/'));
+    await win.waitForFunction(() => (S.film.url || '').includes('www.youtube.com') && !S.film.loading, null, { timeout: 15000 });
+    const c = await filmEval('({ ua: navigator.userAgent, uad: typeof navigator.userAgentData, host: location.hostname })');
+    ok(/Chrome\//.test(c.ua) && !/Firefox|Electron|Synpeer/i.test(c.ua) && c.uad === 'object' && c.host === 'www.youtube.com', `Digər saytlarda yenə adi Chrome: ${c.ua.slice(0, 60)}…`);
+  });
+
   await t('diaqnostika', async () => {
     await V.evaluate(() => { el.chatInput.value = 'Salam gizli-mesaj-123'; el.chatForm.requestSubmit(); });
     await win.waitForFunction(() => document.querySelector('#messages').textContent.includes('gizli-mesaj-123'), null, { timeout: 5000 });
@@ -306,7 +364,7 @@ const t = async (name, fn) => { if (process.env.ONLY && !BASE.includes(name) && 
     await win.waitForFunction(() => el.diagBtnText.textContent.includes('Kopyalandı'), null, { timeout: 5000 });
     const rep = await app.evaluate(({ clipboard }) => clipboard.readText());
     require('fs').writeFileSync(`${SP}/diag-sample.txt`, rep);
-    ok(/Versiya \d.*Electron \d.*Chrome \d/.test(rep) && /Kino: kino\.example\.com:8766/.test(rep), 'Hesabatda versiya, Electron/Chrome və Kino saytı var');
+    ok(/Versiya \d.*Electron \d.*Chrome \d/.test(rep) && /Kino: [a-z0-9.-]+:\d+, ölçü/.test(rep), 'Hesabatda versiya, Electron/Chrome və Kino saytı var');
     ok(/ M .*Synpeer/.test(rep) && / R status:/.test(rep) && / K /.test(rep), 'Jurnalda tətbiq (M), pəncərə (R) və Kino (K) sətirləri var');
     ok(!rep.includes(ROOM) && !rep.includes('/player/') && !rep.includes('gizli-mesaj'), 'Otaq kodu, tam URL və çat mətni hesabatda yoxdur');
     console.log('INFO diag', rep.split('\n').length, 'sətir');

@@ -16,4 +16,14 @@ if (!sessionStorage.broke) {
     }
   }, 200);
 }
+// ?freeze=1: ikinci yükləmədə video bərpadan sonra donur (vaxt irəliləmir, pauza deyil) — YouTube-da
+// eyni yerdə ilişmə kimi. Kino bunu tez tutub yenidən yeniləməlidir; üçüncü yükləmə normaldır.
+if (location.search.includes('freeze=1') && sessionStorage.loads === '2') {
+  let at = -1;
+  setInterval(() => {
+    if (v.paused || v.currentTime < 1) return;
+    if (at < 0) { at = v.currentTime; sessionStorage.frozeAt = String(at); }
+    v.currentTime = at;
+  }, 100);
+}
 </script></body></html>

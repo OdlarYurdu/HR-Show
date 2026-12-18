@@ -2,6 +2,7 @@
 // İstifadə: node tests/serve.js <qovluq> <port>
 'use strict';
 const http = require('http');
+const https = require('https');
 const fs = require('fs');
 const path = require('path');
 
@@ -11,11 +12,19 @@ const TYPES = {
   '.woff2': 'font/woff2', '.webm': 'video/webm', '.mp3': 'audio/mpeg',
 };
 
-function serve(dir, port) {
+function serve(dir, port, tls) {
   const root = path.resolve(dir);
-  const server = http.createServer((req, res) => {
+  const onReq = (req, res) => {
+    // ?slow=ms — səhifə gec cavab versin (yeniləmə zamanı köhnə səhifə bir müddət qalır)
+    const slow = Math.min(5000, Number(new URL(req.url, 'http://x').searchParams.get('slow')) || 0);
+    if (slow > 0) setTimeout(() => handle(req, res), slow);
+    else handle(req, res);
+  };
+  const server = tls ? https.createServer({ key: tls.key, cert: tls.cert }, onReq) : http.createServer(onReq);
+  function handle(req, res) {
     let p;
     try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); return res.end(); }
+    if (p === '/__headers') { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify(req.headers)); } // testlər: brauzer nə göndərir
     if (p.endsWith('/')) p += 'index.html';
     const f = path.join(root, p);
     if (!(f === root || f.startsWith(root + path.sep)) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }
@@ -32,7 +41,7 @@ function serve(dir, port) {
       res.writeHead(200, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': size, 'Cache-Control': 'no-store' });
       fs.createReadStream(f).pipe(res);
     }
-  });
+  }
   return new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', () => resolve(server)); });
 }
 

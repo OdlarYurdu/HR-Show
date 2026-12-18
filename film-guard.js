@@ -1,5 +1,5 @@
 // Kino brauzeri üçün preload (hər frame-də, iframe-lər daxil olmaqla işləyir).
-// Məqsəd: sayt "pəncərə arxa fona keçdi" deyə videonu dayandırmasın.
+// Məqsəd: sayt "pəncərə arxa fona keçdi" deyə videonu dayandırmasın (YouTube istisnadır — aşağıda).
 // Saytlara HEÇ BİR API açılmır — yalnız Page Visibility / focus siqnalları neytrallaşdırılır.
 'use strict';
 
@@ -8,6 +8,16 @@ const { contextBridge } = require('electron');
 try {
   contextBridge.executeInMainWorld({
     func: () => {
+      const host = location.hostname;
+      // Google girişi: main proses bu səhifəyə Firefox kimi gedir — Chromium-a məxsus API də görünməsin
+      if (host === 'accounts.google.com') {
+        try { delete Navigator.prototype.userAgentData; } catch {}
+        return;
+      }
+      // YouTube-da HEÇ NƏ dəyişdirilmir: Kino pəncərəsi onsuz da həqiqətən "görünür" (ekranın kənarında),
+      // keyfiyyət isə pleyerin öz API-si ilə məhdudlaşdırılır. Brauzer funksiyalarının saxtalaşdırılması
+      // YouTube-un robot yoxlamasına düşüb videonu ilk dəqiqədə dayandıra bilir.
+      if (/(^|\.)(youtube|youtube-nocookie)\.com$/.test(host)) return;
       const getter = (obj, prop, value) => {
         try { Object.defineProperty(obj, prop, { configurable: true, enumerable: true, get: () => value }); } catch {}
       };

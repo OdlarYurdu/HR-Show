@@ -7,7 +7,7 @@
 const { spawn, spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const { ROOT, APP_PORT, FILM_PORT } = require('./env');
+const { ROOT, APP_PORT, FILM_PORT, FILM_TLS_PORT, testCert } = require('./env');
 const { serve } = require('./serve');
 
 const SUITES = {
@@ -61,8 +61,13 @@ const runOne = (name) => new Promise((resolve) => {
     try {
       servers.push(await serve(path.join(ROOT, 'src'), APP_PORT));
       servers.push(await serve(path.join(__dirname, 'fixtures/filmsite'), FILM_PORT));
+      const tls = pick.some((k) => SUITES[k].electron) ? testCert() : null;
+      if (tls) {
+        servers.push(await serve(path.join(__dirname, 'fixtures/filmsite'), FILM_TLS_PORT, tls));
+        process.env.WP_TEST_SPKI = tls.spki;
+      }
     } catch (e) {
-      console.error(`Port məşğuldur (${APP_PORT}/${FILM_PORT}): ${e.message}`);
+      console.error(`Port məşğuldur (${APP_PORT}/${FILM_PORT}/${FILM_TLS_PORT}): ${e.message}`);
       process.exit(2);
     }
   }

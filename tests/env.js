@@ -31,4 +31,23 @@ function harness() {
   return { ok, t, fail, done, get fails() { return fails; } };
 }
 
-module.exports = { ROOT, OUT, APP_PORT, FILM_PORT, APP_URL, FILM_URL, PROXY, electronNetArgs, harness };
+// HTTPS test saytı: YouTube/Google ünvanları HSTS siyahısındadır (http açılmır). Sertifikat test zamanı yaradılır
+// və Electron yalnız ona etibar edir (--ignore-certificate-errors-spki-list — yalnız bu açar, başqa heç nə).
+const FILM_TLS_PORT = 8767;
+const TLS_HOSTS = ['www.youtube.com', 'accounts.google.com'];
+function testCert() {
+  const crypto = require('crypto');
+  const { spawnSync } = require('child_process');
+  const key = path.join(OUT, 'test-key.pem'), cert = path.join(OUT, 'test-cert.pem');
+  const fresh = fs.existsSync(cert) && Date.now() - fs.statSync(cert).mtimeMs < 86400e3;
+  if (!fresh) {
+    const r = spawnSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '2',
+      '-subj', '/CN=synpeer-test', '-addext', `subjectAltName=${TLS_HOSTS.map((h) => 'DNS:' + h).join(',')}`, '-keyout', key, '-out', cert], { stdio: 'ignore' });
+    if (r.error || r.status !== 0) return null;
+  }
+  const pem = fs.readFileSync(cert);
+  const spki = crypto.createHash('sha256').update(new crypto.X509Certificate(pem).publicKey.export({ type: 'spki', format: 'der' })).digest('base64');
+  return { key: fs.readFileSync(key), cert: pem, spki };
+}
+
+module.exports = { ROOT, OUT, APP_PORT, FILM_PORT, FILM_TLS_PORT, TLS_HOSTS, APP_URL, FILM_URL, PROXY, electronNetArgs, harness, testCert };

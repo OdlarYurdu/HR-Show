@@ -28,7 +28,8 @@
 ## ✨ Əsas imkanlar
 
 - 🎬 **Kino brauzeri**: film tətbiqin içində açılır, arxa fonda dayanmır, keyfiyyət 1080p-yə qədər. Reklam bloklayıcısı da var (🛡️).
-- 🔄 **Video ilişəndə**: YouTube "Something went wrong" desə, səhifə 1–2 saniyəyə özü yenilənir və film eyni saniyədən davam edir. Ünvan panelindəki 🔄 düyməsi də eyni işi görür. YouTube 4K seçsə, 1080p-yə endirilir (daha az RAM, daha az xəta).
+- 🔄 **Video ilişəndə**: YouTube "Something went wrong" desə və ya video donsa, səhifə bir neçə saniyəyə özü yenilənir və film eyni saniyədən davam edir. Ünvan panelindəki 🔄 düyməsi də eyni işi görür. YouTube 4K seçsə, 1080p-yə endirilir (daha az RAM, daha az xəta).
+- 🔑 **Google girişi**: Kino brauzerində YouTube hesabına daxil olmaq olar (eksperimental).
 - 📹 **Kameralar** yuxarıda görünür. Kameraya klik etsən, film ilə yerini dəyişir.
 - 💬 **Çat**: mesajlar film üstündə görünür. Orada "yazır…", ✓✓, emoji, reaksiyalar, 🎉 konfeti, 💕 ürək yağışı var.
 - 🎨 **Mövzular və avatar** üçün 🎚️ düyməsini bas.
