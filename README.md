@@ -198,7 +198,7 @@ Beləliklə partnyor telefondan və ya Linux/macOS-dan da qoşula bilər (telefo
 | `preload.js` | Renderer-ə yalnız ekran seçicisi və Kino idarəsi (naviqasiya, pleyer) API-sini açır |
 | `adblock.js` | Kino üçün reklam bloklayıcı: filtr siyahılarını yükləyir/saxlayır, aç/söndür, bloklanan sayğac (`@ghostery/adblocker-electron`, MPL-2.0) |
 | `film-guard.js` | Kino brauzerinin preload-u: saytdan "gizli pəncərə" siqnallarını gizlədir (API açmır) |
-| `src/app.js` | Otaq məntiqi, təsdiq, WebRTC zəngləri, ekran paylaşımı, birgə pleyer, çat, reaksiyalar/effektlər, mövzular, keyfiyyət, qısayollar |
+| `src/js/*.js` | Renderer, mövzulara bölünmüş (core, look, lobby, peer, conn, calls, share, kino, player, devices, stats, reactions, chat, ui, controls, boot) — `index.html`-də ardıcıllıqla yüklənir |
 | `src/index.html`, `src/style.css` | UI (4 mövzu) |
 | `src/signal.js` | Ehtiyat siqnal kanalı: PeerJS üçün "server" — PeerJS serveri + Nostr relay-ləri birlikdə |
 | `src/vendor/peerjs.min.js` | PeerJS 1.5.5 (MIT) |
