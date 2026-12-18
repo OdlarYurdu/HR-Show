@@ -45,6 +45,8 @@ Kino brauzerində bu problem yoxdur:
 - 🔄 **Video ilişəndə özü bərpa olunur**: YouTube bəzən bir müddət sonra *"Something went wrong. Refresh or try again later"* deyib dayanır
   (reklam bloklayıcı söndürülsə də). Kino bunu (və ya 30 san-dən uzun ilişməni) aşkarlayır, səhifəni özü yeniləyir və filmi
   **ilişdiyi saniyədən** davam etdirir — hər iki tərəfə çatda bildiriş gəlir. Sonsuz dövr olmasın deyə 10 dəqiqədə ən çox 3 dəfə.
+- 🔄 **Yenilə və davam et**: ünvan panelindəki yeniləmə düyməsi səhifəni yeniləyir və filmi **eyni saniyədən** (oynayırdısa, oynayaraq)
+  davam etdirir — "bir şey ilişdi, restart" lazım olanda artıq vaxtı əl ilə axtarmaq lazım deyil.
 - Kino ayrıca, təcrid olunmuş sessiyadır: sayt kamera/mikrofon/ekran ala bilməz, yükləmə və popup bloklanır, tətbiqin API-sinə çıxışı yoxdur.
   Sayta bir dəfə daxil olsan (YouTube və s.), giriş növbəti dəfə yadda qalır.
 
@@ -101,6 +103,17 @@ Kino brauzerində film oynayanda səhnənin altında **pleyer paneli** çıxır 
 - **Son otaqlar** — lobby-də son 5 otaq partnyorun adı ilə; bir kliklə qoşul (qəbul edilmiş cihaz təsdiq gözləmir).
 - **Kino əlfəcinləri** — ünvan panelindəki ⭐ ilə saytı yadda saxla; seçicidə əlfəcinlər və son açılan səhifələr görünür.
   Bütün bu ayarlar yalnız sənin kompüterində saxlanılır.
+
+### ⬆️ Avtomatik yeniləmə
+v1.6.0-dan başlayaraq tətbiq yeni versiyanı **özü yoxlayır və arxa fonda yükləyir** (GitHub Releases-dən, açılandan 8 san sonra və hər 4 saatdan bir).
+Hazır olanda "**Yeni versiya hazırdır — Yenidən başlat**" zolağı çıxır; basmasan, tətbiqi bağlayanda özü quraşdırılır.
+⚙️ → **Tətbiq** bölməsində versiyanı görmək və "Yeniləməni yoxla" basmaq olar.
+> v1.5 və daha köhnə versiyadan v1.6.0-a **bir dəfə əl ilə** keçmək lazımdır (Releases-dən `.exe`); sonrakılar avtomatikdir.
+
+### 🩺 Problem olanda: "Diaqnostikanı kopyala"
+⚙️ → **Tətbiq → Diaqnostikanı kopyala** son hadisələri (bağlantı, siqnal, keyfiyyət, Kino xətaları, bərpa, yeniləmə) bir mətn kimi
+panoya kopyalayır — mesajda göndər, problemi tapmaq asanlaşır. Hesabatda **çat mesajları, otaq kodu və tam ünvanlar yoxdur** (saytdan yalnız domen).
+Jurnal yalnız yaddaşda saxlanılır, diskə yazılmır və heç yerə avtomatik göndərilmir.
 
 ### Digər imkanlar
 - **Reaksiyalar** — emoji hər iki ekranda film üzərində uçur.
@@ -163,7 +176,8 @@ Kino brauzerində film oynayanda səhnənin altında **pleyer paneli** çıxır 
 | Kino brauzeri | Ayrı sessiya (`persist:film`), `sandbox`, Node/API yoxdur; yalnız `http(s)`; kamera/mikrofon/ekran/yükləmə/popup bloklanır; siçan/klaviatura ötürülməsi main-də yoxlanılır (tip, koordinat, limit); reklam/izləyici sorğuları uBO filtrləri ilə bloklanır; partnyor yalnız pleyer əmrləri (oynat/dayandır/irəli-geri) göndərə bilər, main-də yoxlanılır |
 | Electron fuses | `RunAsNode`, `NODE_OPTIONS`, `--inspect` söndürülüb; ASAR bütövlüyü yoxlanılır, tətbiq yalnız ASAR-dan yüklənir |
 | Ehtiyat siqnal kanalı | Nostr hadisələri otaq kodundan törədilən açarla AES-GCM şifrələnir, hər sessiya üçün yeni birdəfəlik açar; köhnə/təkrar hadisələr və başqa otaqlar atılır; yalnız "ephemeral" növ (relay-lər saxlamır) |
-| CI | Action-lar commit SHA ilə bərkidilib, build job-u yalnız oxuma icazəsi ilə işləyir, PeerJS faylının hash-i npm paketi ilə yoxlanılır |
+| CI | Action-lar commit SHA ilə bərkidilib, build job-u yalnız oxuma icazəsi ilə işləyir, PeerJS faylının hash-i npm paketi ilə, Nostr kripto paketi isə yenidən build edilərək yoxlanılır |
+| Avtomatik yeniləmə | Yalnız bu repo-nun GitHub Releases-dən (HTTPS); quraşdırıcının SHA-512 hash-i `latest.yml` ilə yoxlanılır; yalnız quraşdırılmış Windows versiyasında aktivdir |
 
 **Bilinməli məhdudiyyətlər**
 - P2P bağlantıda partnyor sənin **IP ünvanını** görə bilər (bütün P2P zəng tətbiqlərində belədir).
@@ -178,11 +192,21 @@ npm start            # tətbiqi development rejimində açır
 npm run dist         # dist/WatchParty-Setup-<versiya>.exe (Windows-da və ya wine ilə)
 ```
 
+### 🧪 Testlər
+```bash
+npm run test:unit                # brauzersiz: modul ardıcıllığı, IPC kanalları, paket faylları, yeniləmə konfiqi (~1 san)
+xvfb-run -a npm test             # hamısı: unit + brauzer E2E + Electron Kino (Linux-da virtual ekranla, ~10 dəq)
+node tests/run.js --list         # suitlərin siyahısı; node tests/run.js kino — yalnız biri
+```
+E2E testləri iki Chromium + Electron açır, lokal serverlər qaldırır (`src/` → 8765, test film saytı → 8766) və
+ictimai PeerJS serveri / Nostr relay-lərindən real yolla qoşulur. Test filmi (`film.webm`) ilk dəfə `ffmpeg` ilə yaradılır.
+GitHub Actions-da hər push-da işləyir (`.github/workflows/test.yml`). Ekran şəkilləri və diaqnostika nümunəsi: `tests/output/`.
+
 ### Yeni versiya buraxmaq
-1. `package.json`-da `version`-u artır (məs. `1.5.0`), commit və push et.
-2. GitHub-da **Releases → Draft a new release** → yeni tag yaz (`v1.5.0`) → **Publish release**.
-3. GitHub Actions Windows-da `.exe`-ni build edib həmin Release-ə avtomatik əlavə edir (~5-10 dəq,
-   `.github/workflows/build.yml`).
+1. `package.json`-da `version`-u artır (məs. `1.6.0`), commit və push et.
+2. GitHub-da **Releases → Draft a new release** → yeni tag yaz (`v1.6.0`, versiya ilə **eyni** olmalıdır) → **Publish release**.
+3. GitHub Actions Windows-da `.exe`-ni build edib həmin Release-ə `latest.yml` və `.blockmap` ilə birlikdə avtomatik əlavə edir
+   (~5-10 dəq, `.github/workflows/build.yml`). Quraşdırılmış tətbiqlər yeni versiyanı bu fayllardan tapır.
 
 Actions tabında **Run workflow** ilə Release-siz də build etmək olar — `.exe` artifact kimi yüklənir.
 
@@ -197,12 +221,16 @@ Beləliklə partnyor telefondan və ya Linux/macOS-dan da qoşula bilər (telefo
 | `main.js` | Electron main: pəncərə, icazələr, ekran seçicisi, Kino brauzeri, `setDisplayMediaRequestHandler` (sistem səsi / tab səsi), IPC yoxlaması |
 | `preload.js` | Renderer-ə yalnız ekran seçicisi və Kino idarəsi (naviqasiya, pleyer) API-sini açır |
 | `adblock.js` | Kino üçün reklam bloklayıcı: filtr siyahılarını yükləyir/saxlayır, aç/söndür, bloklanan sayğac (`@ghostery/adblocker-electron`, MPL-2.0) |
+| `updater.js` | Avtomatik yeniləmə (`electron-updater`, GitHub Releases) — yalnız quraşdırılmış Windows versiyasında |
+| `diag.js` | Diaqnostika jurnalı (yaddaşda, son 500 sətir) |
 | `film-guard.js` | Kino brauzerinin preload-u: saytdan "gizli pəncərə" siqnallarını gizlədir (API açmır) |
-| `src/js/*.js` | Renderer, mövzulara bölünmüş (core, look, lobby, peer, conn, calls, share, kino, player, devices, stats, reactions, chat, ui, controls, boot) — `index.html`-də ardıcıllıqla yüklənir |
+| `src/js/*.js` | Renderer, mövzulara bölünmüş (core, look, lobby, peer, conn, calls, share, kino, player, devices, stats, reactions, chat, ui, controls, system, boot) — `index.html`-də ardıcıllıqla yüklənir |
 | `src/index.html`, `src/style.css` | UI (4 mövzu) |
 | `src/signal.js` | Ehtiyat siqnal kanalı: PeerJS üçün "server" — PeerJS serveri + Nostr relay-ləri birlikdə |
 | `src/vendor/peerjs.min.js` | PeerJS 1.5.5 (MIT) |
 | `src/vendor/nostr-crypto.min.js` | Nostr imzası üçün `@noble/curves` + `@noble/hashes` (MIT); mənbə `tools/nostr-crypto.entry.js`, `npm run vendor:nostr` |
 | `build/icon.*` | Tətbiq ikonu |
 | `docs/*.jpg` | README şəkilləri |
-| `.github/workflows/build.yml` | Windows `.exe` build + Release |
+| `tests/` | Unit (`node:test`) və E2E (Playwright: brauzer + Electron) testləri, `tests/run.js` |
+| `.github/workflows/build.yml` | Windows `.exe` build + Release (`latest.yml` ilə) |
+| `.github/workflows/test.yml` | Hər push-da testlər |

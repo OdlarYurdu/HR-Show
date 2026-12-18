@@ -1,0 +1,19 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Test Film</title>
+<style>html,body{margin:0;height:100%;background:#123;color:#fff;font:20px sans-serif}canvas{position:fixed;inset:0;width:100%;height:100%}#q{position:fixed;top:10px;left:10px;z-index:2}</style></head>
+<body><canvas id="c" width="1600" height="900"></canvas><input id="q" placeholder="search">
+<div id="ad_banner" style="position:fixed;bottom:10px;left:10px;width:300px;height:50px;background:#f0f;z-index:2">AD</div>
+<div style="height:3000px"></div>
+<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"></script>
+<script>
+window.__log = { clicks: [], keys: [], chars: '', wheel: 0, vis: 0, blur: 0, hiddenSeen: false, frames: 0, audio: 'none' };
+const L = window.__log;
+document.addEventListener('visibilitychange', () => { L.vis++; if (document.hidden) L.hiddenSeen = true; });
+window.addEventListener('blur', () => L.blur++);
+document.addEventListener('mousedown', (e) => L.clicks.push([e.clientX, e.clientY, e.button]));
+document.addEventListener('keydown', (e) => L.keys.push(e.key));
+document.getElementById('q').addEventListener('input', (e) => L.chars = e.target.value);
+window.addEventListener('wheel', (e) => L.wheel += e.deltaY, { passive: true });
+const g = document.getElementById('c').getContext('2d');
+(function draw(t) { L.frames++; g.fillStyle = `hsl(${(t / 20) % 360},60%,40%)`; g.fillRect(0, 0, 1600, 900); g.fillStyle = '#fff'; g.fillRect((t / 3) % 1600, 400, 80, 80); requestAnimationFrame(draw); })(0);
+try { const ac = new AudioContext(); const o = ac.createOscillator(); o.frequency.value = 440; const gn = ac.createGain(); gn.gain.value = 0.3; o.connect(gn).connect(ac.destination); o.start(); L.audio = ac.state; setTimeout(() => L.audio = ac.state, 500); } catch (e) { L.audio = 'err ' + e.message; }
+</script></body></html>

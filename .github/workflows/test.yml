@@ -1,0 +1,67 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Unit (module order, IPC, packaging, auto-update config)
+        run: npm run test:unit
+      - name: Vendored PeerJS matches npm package
+        run: cmp src/vendor/peerjs.min.js node_modules/peerjs/dist/peerjs.min.js
+      - name: Vendored Nostr crypto bundle is reproducible
+        run: |
+          npm run vendor:nostr
+          git diff --exit-code -- src/vendor/nostr-crypto.min.js
+
+  e2e:
+    needs: unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: System packages (virtual display, ffmpeg for the test film)
+        run: sudo apt-get update && sudo apt-get install -y xvfb ffmpeg
+      - name: Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      # Brauzer suitləri ictimai PeerJS serveri və Nostr relay-lərindən istifadə edir (real yol)
+      - name: E2E — browser + Electron Kino
+        run: xvfb-run -a -s "-screen 0 1920x1080x24 +extension RANDR +extension COMPOSITE +extension DAMAGE" npm run test:e2e
+      - name: E2E — HiDPI fullscreen mouse mapping (scale 1 and 2.5)
+        env:
+          WP_DSF: "1,2.5"
+        run: xvfb-run -a -s "-screen 0 3840x2400x24 +extension RANDR +extension COMPOSITE +extension DAMAGE" node tests/run.js hidpi
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: test-output
+          path: tests/output
+          if-no-files-found: ignore
+          retention-days: 7

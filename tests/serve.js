@@ -1,0 +1,40 @@
+// Kiçik statik server (Range dəstəyi ilə — video irəli/geri çəkilə bilsin)
+// İstifadə: node tests/serve.js <qovluq> <port>
+'use strict';
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2', '.webm': 'video/webm', '.mp3': 'audio/mpeg',
+};
+
+function serve(dir, port) {
+  const root = path.resolve(dir);
+  const server = http.createServer((req, res) => {
+    let p;
+    try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); return res.end(); }
+    if (p.endsWith('/')) p += 'index.html';
+    const f = path.join(root, p);
+    if (!(f === root || f.startsWith(root + path.sep)) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }
+    const size = fs.statSync(f).size;
+    const type = TYPES[path.extname(f)] || 'application/octet-stream';
+    const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
+    if (m) {
+      const start = m[1] ? Number(m[1]) : 0;
+      const end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+      if (start > end) { res.writeHead(416, { 'Content-Range': `bytes */${size}` }); return res.end(); }
+      res.writeHead(206, { 'Content-Type': type, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1 });
+      fs.createReadStream(f, { start, end }).pipe(res);
+    } else {
+      res.writeHead(200, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': size, 'Cache-Control': 'no-store' });
+      fs.createReadStream(f).pipe(res);
+    }
+  });
+  return new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', () => resolve(server)); });
+}
+
+module.exports = { serve };
+if (require.main === module) serve(process.argv[2], Number(process.argv[3])).then(() => console.log(`serving ${process.argv[2]} on ${process.argv[3]}`));

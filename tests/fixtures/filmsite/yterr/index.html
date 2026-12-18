@@ -1,0 +1,19 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>YT Error Test</title>
+<style>html,body{margin:0;height:100%;background:#000}.html5-video-player{position:fixed;inset:0}video{width:100%;height:100%}.ytp-error{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font:24px sans-serif;background:#111}</style></head>
+<body><div class="html5-video-player" id="pl"><video id="v" src="/film.webm" playsinline muted autoplay></video></div>
+<script>
+sessionStorage.loads = String(Number(sessionStorage.loads || 0) + 1);
+const v = document.getElementById('v');
+// İlk yükləmədə ~4 san oynadıqdan sonra YouTube kimi "Something went wrong" — yenilənəndən sonra normal
+if (!sessionStorage.broke) {
+  const iv = setInterval(() => {
+    if (v.currentTime > 4) {
+      clearInterval(iv);
+      sessionStorage.broke = String(v.currentTime);
+      v.removeAttribute('src'); v.load();
+      const e = document.createElement('div'); e.className = 'ytp-error'; e.textContent = 'Something went wrong. Refresh or try again later.';
+      document.getElementById('pl').append(e);
+    }
+  }, 200);
+}
+</script></body></html>

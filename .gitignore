@@ -1,2 +1,4 @@
 node_modules
 dist/
+tests/output/
+tests/fixtures/filmsite/film.webm

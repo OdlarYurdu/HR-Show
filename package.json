@@ -1,7 +1,7 @@
 {
   "name": "watchparty",
   "productName": "Watch Party",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "İki nəfərlik birlikdə film izləmə: ekran paylaşımı, çat, səs/video zəngi",
   "main": "main.js",
   "author": "Watch Party",
@@ -15,12 +15,18 @@
     "start": "electron .",
     "vendor": "node -e \"require('fs').copyFileSync(require.resolve('peerjs/dist/peerjs.min.js'),'src/vendor/peerjs.min.js')\"",
     "vendor:nostr": "npm i --no-save @noble/curves@1.9.7 esbuild@0.28.2 && esbuild tools/nostr-crypto.entry.js --bundle --minify --format=iife --target=chrome120 --legal-comments=inline --outfile=src/vendor/nostr-crypto.min.js",
-    "dist": "electron-builder --win nsis --x64 --publish never"
+    "dist": "electron-builder --win nsis --x64 --publish never",
+    "test": "node tests/run.js",
+    "test:unit": "node --test tests/unit/*.test.js",
+    "test:e2e": "node tests/run.js room social reconnect signal kino"
   },
   "devDependencies": {
+    "acorn": "8.19.2",
+    "acorn-walk": "8.3.5",
     "electron": "^45.8.1",
     "electron-builder": "^26.0.12",
-    "peerjs": "^1.5.5"
+    "peerjs": "^1.5.5",
+    "playwright": "1.63.0"
   },
   "build": {
     "appId": "com.watchparty.desktop",

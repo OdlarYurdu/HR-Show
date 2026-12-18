@@ -1,0 +1,351 @@
+// Electron E2E — Kino brauzeri (gizli pəncərə, tab capture, səs, siçan/klaviatura ötürmə, arxa fonda dayanmama)
+const { _electron: electron, chromium } = require('playwright');
+const { OUT: SP, ROOT, APP_URL, FILM_URL, PROXY, electronNetArgs } = require('../env'); // eslint-disable-line no-unused-vars
+const ROOM = 'kinotest-' + Math.random().toString(36).slice(2, 8);
+const FILM = FILM_URL + '/';
+let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
+const BASE = ['qoşulma', 'seçici', 'izləyici'];
+const t = async (name, fn) => { if (process.env.ONLY && !BASE.includes(name) && !process.env.ONLY.split(',').includes(name)) return; try { await fn(); } catch (e) { ok(false, name + ': ' + e.message.split('\n')[0]); } };
+(async () => {
+  const app = await electron.launch({
+    executablePath: require(ROOT + '/node_modules/electron'),
+    args: ['--no-sandbox', '--use-fake-device-for-media-stream', ...electronNetArgs('localhost;127.0.0.1;kino.example.com'), '--host-resolver-rules=MAP kino.example.com 127.0.0.1', ROOT],
+    cwd: ROOT,
+  });
+  const filmLog = () => app.evaluate(({ BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('http'));
+    return w ? w.webContents.executeJavaScript('JSON.stringify({...window.__log, hidden: document.hidden, vs: document.visibilityState, scrollY, q: document.getElementById("q").value, active: document.activeElement && document.activeElement.id, qrect: JSON.stringify(document.getElementById("q").getBoundingClientRect())})').then(JSON.parse) : null;
+  });
+  const filmEval = (code) => app.evaluate(({ BrowserWindow }, code) => {
+    const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('http'));
+    return w ? w.webContents.executeJavaScript(code) : null;
+  }, code);
+  const win = await app.firstWindow();
+  win.on('console', (m) => { if (m.type() === 'error') console.log('ELECTRON CONSOLE', m.text()); });
+  win.on('pageerror', (e) => { console.log('ELECTRON PAGEERROR', e.message); fails++; });
+  await win.setViewportSize?.({ width: 1280, height: 800 }).catch(() => {});
+  await win.waitForSelector('#joinBtn');
+  await win.waitForFunction(() => S.hasMicDevice, null, { timeout: 10000 });
+
+  const b = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'], proxy: PROXY });
+  const V = await (await b.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+  V.on('pageerror', (e) => { console.log('VIEWER PAGEERROR', e.message); fails++; });
+
+  await t('qoşulma', async () => {
+    await win.fill('#nameInput', 'Hacı'); await win.fill('#roomInput', ROOM); await win.click('#joinBtn');
+    await win.waitForFunction(() => document.querySelector('#statusText').textContent.includes('gözlənilir'), null, { timeout: 25000 });
+    await V.goto(`${APP_URL}/index.html?room=${ROOM}`); await V.waitForFunction(() => S.hasMicDevice);
+    await V.fill('#nameInput', 'Stark'); await V.click('#joinBtn');
+    await win.waitForSelector('#admit:not(.hidden)', { timeout: 30000 }); await win.click('#admitYes');
+    await win.waitForFunction(() => S.admitted && S.remoteCam, null, { timeout: 30000 });
+    ok(true, 'Electron ↔ brauzer qoşuldu');
+  });
+
+  await t('seçici', async () => {
+    await win.click('#shareBtn');
+    await win.waitForSelector('#picker:not(.hidden)');
+    ok(await win.evaluate(() => !document.querySelector('#filmPanel').classList.contains('hidden') && document.querySelector('#filmTab').classList.contains('active')), 'Seçici "Kino brauzeri" tabı ilə açılır (default)');
+    await win.screenshot({ path: `${SP}/v12-picker-kino.png` });
+    await win.fill('#filmUrl', FILM);
+    await win.click('#filmForm button[type=submit]');
+    await win.waitForFunction(() => S.filmShare && S.screenStream && document.querySelector('#stageVideo').videoWidth > 0, null, { timeout: 20000 });
+    ok(await win.evaluate(() => document.querySelector('#picker').classList.contains('hidden')), 'Kino açıldı, seçici bağlandı');
+    const st = await win.evaluate(() => S.film);
+    ok(st.open && !st.visible && st.title === 'Test Film', 'Kino pəncərəsi gizli işləyir, sayt yükləndi');
+    ok(await win.evaluate(() => !document.querySelector('#filmBar').classList.contains('hidden') && document.querySelector('#fbUrl').value.startsWith('http://127.0.0.1:8766')), 'Səhnədə ünvan paneli');
+  });
+
+  await t('izləyici', async () => {
+    await V.waitForFunction(() => { const v = document.querySelector('#stageVideo'); return v.srcObject === S.remoteScreen && v.videoWidth > 0; }, null, { timeout: 25000 });
+    const dim = await V.evaluate(() => { const v = document.querySelector('#stageVideo'); return `${v.videoWidth}x${v.videoHeight}`; });
+    ok(true, 'Partnyor filmi görür: ' + dim);
+    const sdpOk = await win.evaluate(() => /x-google-start-bitrate=2500/.test(S.screenOut.peerConnection.localDescription.sdp) && /x-google-start-bitrate=2500/.test(S.screenOut.peerConnection.remoteDescription.sdp));
+    console.log('INFO capture', JSON.stringify(await win.evaluate(() => { const t = S.screenStream.getVideoTracks()[0].getSettings(); return { w: t.width, h: t.height, fps: t.frameRate }; })));
+    ok(sdpOk, 'Ekran zəngi SDP-də başlanğıc bitrate 2.5 Mbps (hər iki tərəf)');
+    let st, out;
+    for (const sec of [3, 8]) {
+      await V.waitForTimeout(sec === 3 ? 3000 : 5000);
+      st = await V.evaluate(async () => { const v = document.querySelector('#stageVideo'); return v.videoWidth + 'x' + v.videoHeight; });
+      out = await win.evaluate(async () => { const r = await S.screenOut.peerConnection.getStats(); let o, c; r.forEach((x) => { if (x.type === 'outbound-rtp' && x.kind === 'video') o = x; if (x.type === 'candidate-pair' && x.nominated) c = x; }); return o && { w: o.frameWidth, h: o.frameHeight, fps: o.framesPerSecond, lim: o.qualityLimitationReason, durs: o.qualityLimitationDurations, enc: o.encoderImplementation, codec: r.get(o.codecId)?.mimeType, dp: S.screenOut.peerConnection.getSenders().find((x) => x.track?.kind === 'video')?.getParameters().degradationPreference, bwe: c && Math.round((c.availableOutgoingBitrate || 0) / 1000) }; });
+      console.log(`INFO ${sec} san sonra:`, st, JSON.stringify(out));
+    }
+    ok(out && out.h >= 720, `Film keyfiyyəti tez qalxır: 8 san sonra ${st}`);
+    const peak = await V.evaluate(async () => {
+      const ac = new AudioContext(); const an = ac.createAnalyser();
+      ac.createMediaStreamSource(new MediaStream(S.remoteScreen.getAudioTracks())).connect(an);
+      let m = 0; const buf = new Uint8Array(512);
+      for (let i = 0; i < 20; i++) { await new Promise((r) => setTimeout(r, 100)); an.getByteTimeDomainData(buf); for (const x of buf) m = Math.max(m, Math.abs(x - 128)); }
+      return m;
+    });
+    ok(peak > 2, `Partnyor filmin səsini alır (pik ${peak}) — sistem səsi yox, yalnız sayt`);
+  });
+
+  await t('reklam', async () => {
+    await win.waitForFunction(() => S.film.adblock && S.film.adblock.ready, null, { timeout: 60000 });
+    // IP ünvanında kosmetik filtrlər tətbiq olunmur (real saytlar domendir) — test domeni
+    await win.evaluate(() => window.desktop.film.open('http://kino.example.com:8766/'));
+    await win.waitForFunction(() => S.film.url.startsWith('http://kino.example.com') && !S.film.loading, null, { timeout: 15000 });
+    await win.waitForFunction(() => S.film.adblock.blocked > 0, null, { timeout: 15000 }).catch(() => {});
+    let st = await win.evaluate(() => S.film.adblock);
+    ok(st.enabled && st.ready && st.blocked > 0, `Reklam bloklayıcı işləyir: ${st.blocked} sorğu bloklandı (googlesyndication)`);
+    await win.waitForTimeout(800);
+    let ad = await filmEval("getComputedStyle(document.getElementById('ad_banner')).display");
+    if (ad !== 'none' && 0) console.log('DEBUG adblock', JSON.stringify(await app.evaluate(({ session }) => session.fromPartition('persist:film').getPreloadScripts().map((p) => [p.type, p.filePath]))), JSON.stringify(await win.evaluate(() => ({ ab: S.film.adblock, cnt: document.querySelector('#fbShieldCount').className, txt: document.querySelector('#fbShieldCount').textContent, sh: document.querySelector('#fbShield').className, bar: document.querySelector('#filmBar').className, idle: document.body.className }))));
+    ok(ad === 'none', `Səhifədəki reklam bloku gizlənir (#ad_banner display=${ad})`);
+    ok(await win.evaluate(() => !document.querySelector('#fbShieldCount').classList.contains('hidden') && !document.querySelector('#fbShield').classList.contains('off')), 'Paneldə 🛡️ və bloklanan sayı görünür');
+    await win.mouse.move(300, 300); await win.mouse.move(310, 305);
+    await win.click('#fbShield');
+    await win.waitForFunction(() => S.film.adblock.enabled === false && !S.film.loading, null, { timeout: 10000 });
+    await win.waitForTimeout(1200);
+    ad = await filmEval("getComputedStyle(document.getElementById('ad_banner')).display");
+    st = await win.evaluate(() => S.film.adblock);
+    ok(ad !== 'none' && st.blocked === 0, `Söndürüləndə reklam görünür, heç nə bloklanmır (display=${ad}, blocked=${st.blocked})`);
+    await win.mouse.move(300, 300); await win.mouse.move(310, 305);
+    await win.click('#fbShield');
+    await win.waitForFunction(() => S.film.adblock.enabled === true && S.film.adblock.blocked > 0, null, { timeout: 15000 });
+    ok(true, 'Yenidən açıldı');
+    const cached = await app.evaluate(({ app }) => process.getBuiltinModule('fs').existsSync(app.getPath('userData') + '/adblock-engine.bin'));
+    ok(cached, 'Filtrlər diskdə yadda saxlanılır (növbəti açılış dərhal)');
+    await win.evaluate((u) => window.desktop.film.open(u), FILM);
+    await win.waitForFunction(() => S.film.url.startsWith('http://127.0.0.1:8766') && !S.film.loading, null, { timeout: 15000 });
+    await win.waitForTimeout(800);
+  });
+
+  await t('siçan', async () => {
+    const r = await win.evaluate(() => { const v = document.querySelector('#stageVideo'); const b = v.getBoundingClientRect(); const k = Math.min(b.width / v.videoWidth, b.height / v.videoHeight); const w = v.videoWidth * k, h = v.videoHeight * k; return { x: b.left + (b.width - w) / 2, y: b.top + (b.height - h) / 2, w, h }; });
+    await win.mouse.click(r.x + r.w * 0.5, r.y + r.h * 0.75);
+    await win.waitForTimeout(500);
+    let log = await filmLog();
+    const c = log.clicks.at(-1);
+    ok(c && Math.abs(c[0] - 800) < 12 && Math.abs(c[1] - 675) < 12, `Səhnəyə klik filmə çatır: (${c && c.join(',')}) ≈ (800,675)`);
+    ok(await win.evaluate(() => S.filmKeys && !document.querySelector('#filmHint').classList.contains('hidden')), 'Klaviatura filmə keçdi (işarə görünür)');
+    const lay = await win.evaluate(() => { const v = document.querySelector('#stageVideo').getBoundingClientRect(); const fb = document.querySelector('#filmBar').getBoundingClientRect(); const d = document.querySelector('.dock').getBoundingClientRect(); return { top: v.top, bottom: v.bottom, fbB: fb.bottom, dT: d.top, fb: [fb.top, fb.width, fb.height].map(Math.round), kids: [...document.querySelector('#filmBar').children].map((c) => c.id + ':' + Math.round(c.getBoundingClientRect().top) + '/' + Math.round(c.getBoundingClientRect().height)).join(' ') }; });
+    ok(lay.top >= lay.fbB && lay.bottom <= lay.dT, `Film panellərin altında qalmır (video ${Math.round(lay.top)}–${Math.round(lay.bottom)}, panel ≤${Math.round(lay.fbB)}, dock ≥${Math.round(lay.dT)})`); if (lay.fbB > lay.top) console.log('DEBUG fb', JSON.stringify(lay));
+    await win.keyboard.press('Space'); await win.keyboard.press('ArrowRight');
+    await win.waitForTimeout(400);
+    log = await filmLog();
+    ok(log.keys.includes(' ') && log.keys.includes('ArrowRight'), 'Space və → filmə gedir: ' + JSON.stringify(log.keys.slice(-2)));
+    ok(await win.evaluate(() => !S.pinCam && document.querySelector('#cams').className === 'cams'), 'Qısayollar filmə getdi, tətbiqdə heç nə dəyişmədi');
+    // Axtarış qutusuna yazmaq
+    await win.mouse.click(r.x + r.w * 0.03, r.y + r.h * 0.025);
+    await win.keyboard.type('film ad');
+    // Azərbaycan hərfi (AZ klaviaturada ayrıca düymədir; Playwright US düzümündə onu keydown kimi göndərə bilmir)
+    await win.evaluate(() => { for (const t of ['keydown', 'keyup']) document.dispatchEvent(new KeyboardEvent(t, { key: 'ı', code: 'KeyI', bubbles: true })); });
+    await win.waitForTimeout(400);
+    log = await filmLog();
+    ok(log.q === 'film adı', `Saytın axtarış qutusuna yazmaq olur: "${log.q}"`);
+    if (log.q !== 'film adı') console.log('DEBUG', JSON.stringify({ clicks: log.clicks.slice(-2), keys: log.keys.slice(-9), active: log.active, qrect: log.qrect, r }));
+    await win.mouse.move(r.x + r.w * 0.5, r.y + r.h * 0.5);
+    await win.mouse.wheel(0, 300);
+    await win.waitForTimeout(500);
+    log = await filmLog();
+    ok(log.scrollY > 100, `Siçan təkəri səhifəni sürüşdürür (scrollY=${log.scrollY})`);
+    await win.click('#chatBtn');
+    ok(await win.evaluate(() => !S.filmKeys), 'Kənara klik → klaviatura tətbiqə qayıdır');
+    await win.click('#chatClose');
+  });
+
+  await t('arxa fon', async () => {
+    // Kino pəncərəsini göstər, sonra əsas pəncərəyə qayıt, sonra gizlət — film heç vaxt "gizli" görməməlidir
+    await win.click('#fbShow');
+    await win.waitForFunction(() => S.film.visible, null, { timeout: 5000 });
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith('file:')).focus());
+    await win.waitForTimeout(500);
+    await win.click('#fbShow');
+    await win.waitForFunction(() => !S.film.visible, null, { timeout: 5000 });
+    await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('file:')); w.minimize(); });
+    await win.waitForTimeout(1500);
+    const log = await filmLog();
+    ok(log.vis === 0 && log.blur === 0 && !log.hiddenSeen && log.vs === 'visible', `Pəncərə göstərilib/gizlədilib/minimize — sayt heç bir "arxa fon" siqnalı almadı (vis=${log.vis}, blur=${log.blur})`);
+    const f1 = log.frames; await win.waitForTimeout(1000); const f2 = (await filmLog()).frames;
+    ok(f2 - f1 > 20, `Tətbiq minimize olanda da film oynayır (${f2 - f1} kadr/san)`);
+    const t1 = await V.evaluate(() => document.querySelector('#stageVideo').currentTime);
+    await V.waitForTimeout(1500);
+    const t2 = await V.evaluate(() => document.querySelector('#stageVideo').currentTime);
+    ok(t2 - t1 > 1, `Partnyorda görüntü axır (${(t2 - t1).toFixed(1)} san)`);
+    await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('file:')); w.restore(); w.focus(); });
+  });
+
+  await t('yer dəyiş', async () => {
+    await win.waitForTimeout(500);
+    await win.click('#remoteTile');
+    await win.waitForFunction(() => document.querySelector('#stageVideo').srcObject === S.remoteCam, null, { timeout: 5000 });
+    ok(await win.evaluate(() => document.querySelector('#filmBar').classList.contains('hidden')), 'Kamera böyüdüləndə ünvan paneli gizlənir, film kiçik pəncərədə');
+    await win.click('#remoteTile');
+    await win.waitForFunction(() => document.querySelector('#stageVideo').srcObject === S.screenStream, null, { timeout: 5000 });
+    await win.mouse.move(400, 400);
+    await win.waitForTimeout(300);
+    await win.screenshot({ path: `${SP}/v12-kino-sharer.png` });
+    await V.mouse.move(400, 400); await V.waitForTimeout(300);
+    await V.screenshot({ path: `${SP}/v12-kino-viewer.png` });
+    ok(true, 'Geri yer dəyişmə işləyir');
+  });
+
+  await t('təhlükəsizlik', async () => {
+    await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('http')); return w.webContents.executeJavaScript("window.open('https://example.com/'); location.href = 'file:///etc/hosts'; 1"); });
+    await win.waitForTimeout(800);
+    ok((await app.windows()).length === 2 && (await win.evaluate(() => S.film.url)).startsWith('http://127.0.0.1:8766'), 'Kino-da popup və file:// keçidi bloklanır');
+    const gum = await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('http')); return w.webContents.executeJavaScript("navigator.mediaDevices.getUserMedia({audio:true}).then(()=>'allowed',e=>e.name)"); });
+    ok(gum === 'NotAllowedError', 'Sayt kamera/mikrofon ala bilmir');
+    const ipc = await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('http')); return w.webContents.executeJavaScript('typeof window.desktop + "/" + typeof require + "/" + typeof process'); });
+    ok(ipc === 'undefined/undefined/undefined', 'Saytda tətbiq API-si və Node yoxdur');
+  });
+
+  await t('pleyer', async () => {
+    // Film iframe-dədir (başqa domen) + kənarda kiçik "reklam" videosu — böyük olan seçilməlidir
+    await win.evaluate(() => window.desktop.film.open('http://kino.example.com:8766/player/'));
+    await win.waitForFunction(() => M.st && M.st.d > 100, null, { timeout: 15000 });
+    ok(true, 'Paylaşanda pleyer paneli: iframe-dəki əsas video tapıldı (' + Math.round(await win.evaluate(() => M.st.d)) + ' san)');
+    await V.waitForFunction(() => M.st && M.st.d > 100 && !document.querySelector('#mediaBar').classList.contains('hidden'), null, { timeout: 10000 });
+    ok(true, 'Stark-da da pleyer paneli görünür');
+    ok(await V.evaluate(() => M.st.paused) === true, 'Film dayanmış vəziyyətdədir');
+    // Stark Space basır → Hacı-da film oynayır
+    await V.mouse.move(640, 300); await V.keyboard.press('Space');
+    await win.waitForFunction(() => M.st && !M.st.paused, null, { timeout: 5000 });
+    ok(true, 'Stark Space basdı → film oynayır (paylaşan tərəfdə)');
+    const osdTxt = await win.evaluate(() => document.querySelector('#osd').textContent);
+    ok(/▶.*Stark/.test(osdTxt), `Hacı-da kimin basdığı görünür: "${osdTxt}"`);
+    await win.waitForTimeout(1500);
+    const t1 = await win.evaluate(() => M.st.t);
+    await V.keyboard.press('ArrowRight'); await V.waitForTimeout(150); await V.keyboard.press('ArrowRight');
+    await win.waitForFunction((t) => M.st.t > t + 15, t1, { timeout: 5000 });
+    ok(true, `Stark → iki dəfə irəli: ${t1.toFixed(1)} → ${(await win.evaluate(() => M.st.t)).toFixed(1)} san`);
+    // Zaman xəttində 50%-ə klik (Stark)
+    const box = await V.locator('#mbSeek').boundingBox();
+    await V.mouse.click(box.x + box.width * 0.5, box.y + box.height / 2);
+    await win.waitForFunction(() => Math.abs(M.st.t - M.st.d / 2) < 8, null, { timeout: 5000 });
+    ok(true, 'Stark zaman xəttinin ortasına klik etdi → film ortaya keçdi');
+    const vt = await filmEval("(() => { const f = document.querySelector('iframe'); return 1; })()");
+    // Hacı dayandırır
+    await win.mouse.move(600, 300); await win.mouse.move(610, 310);
+    await win.click('#mbPlay');
+    await win.waitForFunction(() => M.st.paused, null, { timeout: 5000 });
+    await V.waitForFunction(() => M.st.paused, null, { timeout: 5000 });
+    ok(true, 'Hacı dayandırdı → Stark-da da dayanmış görünür');
+    // Geri sayım Stark-dan
+    await V.mouse.move(640, 300);
+    await V.click('#mbCount');
+    await win.waitForFunction(() => !document.querySelector('#countdown').classList.contains('hidden'), null, { timeout: 3000 });
+    ok(true, 'Stark 3-2-1 basdı → Hacı-da da geri sayım');
+    await win.waitForTimeout(800);
+    await win.screenshot({ path: `${SP}/v14-countdown.png` });
+    await win.waitForFunction(() => M.st && !M.st.paused, null, { timeout: 8000 });
+    await V.waitForFunction(() => document.querySelector('#countdown').classList.contains('hidden') && !M.st.paused, null, { timeout: 5000 });
+    ok(true, 'Geri sayım bitdi → film özü başladı (hər iki tərəfdə)');
+    await win.waitForTimeout(1200);
+    await win.mouse.move(500, 400); await win.waitForTimeout(200);
+    await win.screenshot({ path: `${SP}/v14-player-sharer.png` });
+    await V.mouse.move(500, 400); await V.waitForTimeout(200);
+    await V.screenshot({ path: `${SP}/v14-player-viewer.png` });
+  });
+
+  await t('əlfəcin', async () => {
+    await win.mouse.move(600, 300); await win.mouse.move(605, 305);
+    const url = await win.evaluate(() => S.film.url);
+    const pre = await win.evaluate(() => JSON.stringify({ url: S.film.url, bm: localStorage.getItem('wp-bm'), idle: document.body.classList.contains('idle'), fb: el.filmBar.className, pe: getComputedStyle(el.filmBar).pointerEvents, op: getComputedStyle(el.filmBar).opacity }));
+    await win.evaluate(() => { localStorage.setItem('wp-bm', '[]'); renderFilmBar(); window.__starClicks = 0; el.fbStar.addEventListener('click', () => window.__starClicks++); });
+    await win.click('#fbStar');
+    const isOn = await win.evaluate(() => el.fbStar.classList.contains('on'));
+    if (!isOn) console.log('DEBUG star-fail', pre, await win.evaluate(() => JSON.stringify({ clicks: window.__starClicks, bm: localStorage.getItem('wp-bm'), url: S.film.url, msgs: [...document.querySelectorAll('#messages li')].slice(-3).map((l) => l.textContent) })));
+    ok(isOn, 'Ulduz → səhifə əlfəcinlərə əlavə olundu');
+    const bm = await win.evaluate(() => JSON.parse(localStorage.getItem('wp-bm') || '[]'));
+    ok(bm.length === 1 && bm[0].u === url, `Əlfəcin yadda saxlanır (${bm[0]?.t || bm[0]?.u})`);
+    const hist = await win.evaluate(() => JSON.parse(localStorage.getItem('wp-hist') || '[]'));
+    ok(hist.length >= 1, `Tarixçə: ${hist.map((h) => h.t || h.u).join(' | ')}`);
+    ok(await win.evaluate(() => document.querySelectorAll('#bmList .bm:not(.suggest)').length === 1 && !el.histWrap.classList.contains('hidden')), 'Seçicidə əlfəcin kartı və tarixçə görünür');
+  });
+
+  await t('youtube bərpa', async () => {
+    // YouTube kimi: bir müddət oynayır, sonra "Something went wrong" — Kino özü yeniləyib eyni yerdən davam etməlidir
+    await win.evaluate(() => window.desktop.film.open('http://kino.example.com:8766/yterr/'));
+    await win.waitForFunction(() => [...document.querySelectorAll('#messages li')].some((l) => l.textContent.includes('ilişdi')), null, { timeout: 25000 });
+    ok(true, 'Xəta ekranı aşkarlandı → "Video ilişdi — səhifə avtomatik yenilənir"');
+    await win.waitForFunction(() => [...document.querySelectorAll('#messages li')].some((l) => l.textContent.includes('bərpa olundu')), null, { timeout: 25000 });
+    const st = await filmEval("({ loads: sessionStorage.loads, broke: Number(sessionStorage.broke), t: document.getElementById('v').currentTime, paused: document.getElementById('v').paused, err: !!document.querySelector('.ytp-error') })");
+    ok(st.loads === '2' && !st.err, `Səhifə bir dəfə yeniləndi (yükləmə: ${st.loads}), xəta yoxdur`);
+    ok(st.t >= st.broke - 1.5 && !st.paused, `Video ilişdiyi yerdən davam edir (${st.broke.toFixed(1)} → ${st.t.toFixed(1)} san, oynayır)`);
+    await V.waitForFunction(() => [...document.querySelectorAll('#messages li')].some((l) => l.textContent.includes('ilişdi')), null, { timeout: 5000 });
+    ok(true, 'Partnyor da bildiriş aldı');
+  });
+
+  await t('yenilə və davam et', async () => {
+    await win.evaluate(() => window.desktop.film.open('http://kino.example.com:8766/player/'));
+    await win.waitForFunction(() => (S.film.url || '').includes('/player/') && !S.film.loading, null, { timeout: 15000 });
+    await win.waitForTimeout(1500);
+    await win.waitForFunction(() => M.st && M.st.d > 100, null, { timeout: 15000 });
+    for (let i = 0; i < 5 && !(await win.evaluate(() => M.st && !M.st.paused && M.st.t > 40)); i++) {
+      await win.evaluate(() => window.desktop.film.media('seekTo', 42));
+      await win.evaluate(() => window.desktop.film.media('play'));
+      await win.waitForTimeout(1500);
+    }
+    await win.waitForFunction(() => M.st && !M.st.paused && M.st.t > 40, null, { timeout: 5000 });
+    await win.waitForTimeout(1200);
+    const before = await win.evaluate(() => M.st.t);
+    const vBefore = await V.evaluate(() => [...document.querySelectorAll('#messages li')].filter((l) => l.textContent.includes('ilişdi')).length);
+    await win.mouse.move(600, 300); await win.mouse.move(606, 306);
+    await win.click('#fbReload');
+    await win.waitForFunction(() => [...document.querySelectorAll('#messages li')].some((l) => l.textContent.includes('Səhifə yenilənir')), null, { timeout: 5000 });
+    ok(true, '"Yenilə" → "Səhifə yenilənir — film davam edəcək"');
+    await win.waitForFunction(() => [...document.querySelectorAll('#messages li')].some((l) => l.textContent.includes('Film davam edir')), null, { timeout: 25000 });
+    await win.waitForFunction((b) => M.st && M.st.t >= b - 1.5 && !M.st.paused, before, { timeout: 5000 }).catch(() => {});
+    const after = await win.evaluate(() => ({ t: M.st.t, paused: M.st.paused }));
+    ok(after.t >= before - 1.5 && after.t < before + 15 && !after.paused, `Yenilənəndən sonra eyni saniyədən davam edir (${before.toFixed(1)} → ${after.t.toFixed(1)} san, oynayır)`);
+    const vMsgs = await V.evaluate(() => [...document.querySelectorAll('#messages li')].filter((l) => l.textContent.includes('ilişdi')).length);
+    ok(vMsgs === vBefore, `Partnyora əl ilə yeniləmə üçün "ilişdi" xəbəri getmir (${vMsgs})`);
+  });
+
+  await t('diaqnostika', async () => {
+    await V.evaluate(() => { el.chatInput.value = 'Salam gizli-mesaj-123'; el.chatForm.requestSubmit(); });
+    await win.waitForFunction(() => document.querySelector('#messages').textContent.includes('gizli-mesaj-123'), null, { timeout: 5000 });
+    await win.mouse.move(600, 300); await win.mouse.move(611, 311);
+    await win.click('#settingsBtn');
+    ok(/^Watch Party v\d+\.\d+\.\d+$/.test(await win.textContent('#appVersion')), `Versiya: "${await win.textContent('#appVersion')}"`);
+    ok(await win.evaluate(() => el.updateCheckBtn.classList.contains('hidden')), 'Paketlənməmiş tətbiqdə "Yeniləməni yoxla" gizlidir');
+    await win.click('#diagBtn');
+    await win.waitForFunction(() => el.diagBtnText.textContent.includes('Kopyalandı'), null, { timeout: 5000 });
+    const rep = await app.evaluate(({ clipboard }) => clipboard.readText());
+    require('fs').writeFileSync(`${SP}/diag-sample.txt`, rep);
+    ok(/Versiya \d.*Electron \d.*Chrome \d/.test(rep) && /Kino: kino\.example\.com:8766/.test(rep), 'Hesabatda versiya, Electron/Chrome və Kino saytı var');
+    ok(/ M .*Watch Party/.test(rep) && / R status:/.test(rep) && / K /.test(rep), 'Jurnalda tətbiq (M), pəncərə (R) və Kino (K) sətirləri var');
+    ok(!rep.includes(ROOM) && !rep.includes('/player/') && !rep.includes('gizli-mesaj'), 'Otaq kodu, tam URL və çat mətni hesabatda yoxdur');
+    console.log('INFO diag', rep.split('\n').length, 'sətir');
+    await win.click('#settingsBtn');
+  });
+
+  await t('yeniləmə bildirişi', async () => {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith('file:')).webContents.send('update-state', { phase: 'downloading', version: '9.9.9', percent: 37, current: '1.6.0' }));
+    await win.waitForFunction(() => el.updateCheckBtn.textContent.includes('37%'), null, { timeout: 3000 });
+    ok(await win.evaluate(() => el.updateBar.classList.contains('hidden')), 'Yüklənərkən: düymədə faiz, zolaq hələ gizli');
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith('file:')).webContents.send('update-state', { phase: 'ready', version: '9.9.9', current: '1.6.0' }));
+    await win.waitForFunction(() => !el.updateBar.classList.contains('hidden'), null, { timeout: 3000 });
+    ok((await win.textContent('#updateText')).includes('v9.9.9'), `Zolaq: "${await win.textContent('#updateText')}"`);
+    ok(await win.evaluate(() => [...document.querySelectorAll('#messages li')].some((l) => l.textContent.includes('Yeni versiya v9.9.9'))), 'Çatda bir dəfəlik bildiriş');
+    await win.waitForTimeout(300);
+    await win.screenshot({ path: `${SP}/v16-update-bar.png` });
+    await win.click('#updateLater');
+    ok(await win.evaluate(() => el.updateBar.classList.contains('hidden')), '"×" → zolaq gizlənir');
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith('file:')).webContents.send('update-state', { phase: 'ready', version: '9.9.9', current: '1.6.0' }));
+    await win.waitForTimeout(300);
+    ok(await win.evaluate(() => el.updateBar.classList.contains('hidden') && [...document.querySelectorAll('#messages li')].filter((l) => l.textContent.includes('Yeni versiya')).length === 1), 'Eyni versiya üçün təkrar göstərilmir');
+  });
+
+  await t('bağla', async () => {
+    await win.mouse.move(600, 300); await win.mouse.move(610, 310);
+    await win.click('#fbClose');
+    await win.waitForFunction(() => !S.screenStream && !S.filmShare && !S.film.open, null, { timeout: 8000 });
+    ok((await app.windows()).length === 1, 'Kino bağlandı (pəncərə silindi), paylaşım dayandı');
+    await V.waitForFunction(() => !S.remoteScreen, null, { timeout: 10000 });
+    ok(true, 'Partnyorda film dayandı, kamera yenə tam ekran');
+    await win.mouse.move(600, 300); await win.mouse.move(612, 312);
+    await win.click('#shareBtn');
+    await win.waitForSelector('#picker:not(.hidden)');
+    await win.waitForTimeout(400);
+    await win.screenshot({ path: `${SP}/v14-picker-library.png` });
+    const n = await win.evaluate(() => document.querySelectorAll('#bmList .bm').length);
+    ok(n >= 2, `Kino tabında əlfəcinlər + təkliflər: ${n} kart`);
+    await win.keyboard.press('Escape');
+  });
+
+  await b.close(); await app.close();
+  console.log(fails ? `\n${fails} FAIL` : '\nALL PASS'); process.exit(fails ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });
