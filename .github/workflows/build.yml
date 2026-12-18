@@ -36,10 +36,22 @@ jobs:
       - name: Build NSIS installer
         run: npm run dist
 
+      - name: Check auto-update metadata
+        shell: bash
+        run: |
+          ls -la dist
+          test -f dist/latest.yml
+          grep -q "WatchParty-Setup-" dist/latest.yml
+          cat dist/latest.yml
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: WatchParty-Setup
-          path: dist/*.exe
+          # latest.yml + .blockmap avtomatik yeniləmə (electron-updater) üçün lazımdır
+          path: |
+            dist/*.exe
+            dist/*.blockmap
+            dist/latest.yml
           if-no-files-found: error
 
   release:
@@ -54,8 +66,19 @@ jobs:
           name: WatchParty-Setup
           path: dist
 
+      - name: Release tag must match package version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          v=$(grep -m1 '^version:' dist/latest.yml | awk '{print $2}')
+          echo "tag=$TAG latest.yml=$v"
+          test "${TAG#v}" = "$v"
+
       - name: Attach installer to the release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ github.event.release.tag_name }}
-          files: dist/*.exe
+          files: |
+            dist/*.exe
+            dist/*.blockmap
+            dist/latest.yml

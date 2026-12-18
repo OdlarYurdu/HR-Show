@@ -137,14 +137,15 @@ if (hasFilm) {
   window.desktop.film.onHeal?.((h) => {
     const phase = h?.phase;
     const at = Number(h?.t) > 1 ? ` (${fmtTime(Number(h.t))})` : '';
-    const text = phase === 'reload' ? `🔄 Video ilişdi — səhifə avtomatik yenilənir${at}…`
-      : phase === 'ok' ? `✅ Video bərpa olundu${at}`
+    const manual = h?.reason === 'manual';
+    const text = phase === 'reload' ? (manual ? `🔄 Səhifə yenilənir — film${at} davam edəcək…` : `🔄 Video ilişdi — səhifə avtomatik yenilənir${at}…`)
+      : phase === 'ok' ? (manual ? `▶ Film davam edir${at}` : `✅ Video bərpa olundu${at}`)
       : phase === 'fail' ? '⚠️ Video yenə də ilişir. Kino-da 🔄 düyməsi ilə səhifəni yeniləyin və ya başqa video seçin.'
       : '';
     if (!text) return;
     sys(text, phase === 'fail' ? 'warn' : '');
-    if (phase !== 'ok') osd(phase === 'reload' ? '🔄 Bərpa olunur…' : '⚠️ Video ilişir');
-    if (S.admitted) send({ type: 'heal', p: phase, t: Number(h?.t) || 0 });
+    if (phase !== 'ok') osd(phase === 'reload' ? (manual ? '🔄 Yenilənir…' : '🔄 Bərpa olunur…') : '⚠️ Video ilişir');
+    if (S.admitted && !manual) send({ type: 'heal', p: phase, t: Number(h?.t) || 0 });
   });
 }
 

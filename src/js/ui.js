@@ -103,6 +103,7 @@ function setSrc(video, stream) {
 }
 
 function setStatus(text, kind) {
+  if (text !== S.statusBase) diag('status:', text);
   S.statusBase = text;
   el.status.className = `status ${kind || ''}`;
   showRetryCountdown();
@@ -110,6 +111,7 @@ function setStatus(text, kind) {
 el.status.addEventListener('click', () => { if (S.retryAt) retryNow(); });
 // Status üzərinə gələndə: hansı siqnal yolları işləyir (PeerJS serveri / ehtiyat Nostr relay-ləri)
 window.WPSignal?.onStatus((st) => {
+  diag('siqnal:', `PeerJS ${st.server ? '✓' : '✗'}, relay ${st.relays}/${st.total}`);
   el.status.title = `Server: ${st.server ? '✓ PeerJS' : '✗ PeerJS'} · Ehtiyat: ${st.relays}/${st.total} relay`
     + (!st.server && st.relays ? '\nPeerJS serveri cavab vermir — ehtiyat kanal işləyir.' : '');
 });

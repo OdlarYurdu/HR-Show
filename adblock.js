@@ -7,6 +7,7 @@ const { app, net } = require('electron');
 const fs = require('fs/promises');
 const path = require('path');
 const { ElectronBlocker, adsAndTrackingLists } = require('@ghostery/adblocker-electron');
+const diag = require('./diag');
 
 // uBO siyahılarında "!#if env_firefox ... !#else ... !#endif" blokları var. Bunlar emal olunmasa,
 // HƏR İKİ budaq (Firefox/Safari üçün olanlar da) Chromium-da işə düşür və saytları gözlənilmədən
@@ -62,6 +63,7 @@ function activate(engine) {
   if (blocker && filmSession && blocker.isBlockingEnabled(filmSession)) blocker.disableBlockingInSession(filmSession);
   blocker = wrap(engine);
   apply();
+  diag.log('M', 'adblock: mühərrik hazırdır', enabled ? '(açıq)' : '(bağlı)');
   readyResolve();
   onChange();
 }
@@ -104,6 +106,7 @@ async function init(session, changed) {
 
 function setEnabled(on) {
   enabled = !!on;
+  diag.log('M', 'adblock:', enabled ? 'açıldı' : 'söndürüldü');
   apply();
   fs.writeFile(prefsFile(), JSON.stringify({ enabled })).catch(() => {});
   onChange();

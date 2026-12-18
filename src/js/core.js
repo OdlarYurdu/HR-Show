@@ -31,6 +31,27 @@ const isDesktop = typeof window.desktop === 'object' && window.desktop !== null;
 const canShare = !!navigator.mediaDevices?.getDisplayMedia;
 const hasFilm = isDesktop && typeof window.desktop.film === 'object';
 
+// ---------- Diaqnostika jurnalı ----------
+// Son hadisələr yaddaşda saxlanılır (Electron-da main prosesin jurnalına da gedir). Heç yerə göndərilmir —
+// yalnız istifadəçi "Diaqnostikanı kopyala" basanda mətn kimi verilir. Çat mesajları və tokenlər yazılmır.
+const DIAG = [];
+function diag(...parts) {
+  let text = parts.map((x) => (x instanceof Error ? `${x.name}: ${x.message}` : typeof x === 'string' ? x : (() => { try { return JSON.stringify(x); } catch { return String(x); } })()))
+    .join(' ').replace(/\s+/g, ' ').slice(0, 400);
+  // Otaq kodu jurnala düşməsin (PeerJS xətalarında ID-nin içindədir)
+  text = text.replace(/wparty-v1-[a-z0-9-]+/g, 'wparty-v1-…');
+  try { if (S.room) text = text.split(S.room).join('…'); } catch {} // S hələ yaranmayıbsa
+  DIAG.push(`${new Date().toISOString().slice(11, 23)} R ${text}`);
+  if (DIAG.length > 300) DIAG.shift();
+  try { window.desktop?.diag?.log(text); } catch {}
+}
+for (const k of ['warn', 'error']) {
+  const orig = console[k].bind(console);
+  console[k] = (...a) => { diag(`[${k}]`, ...a); orig(...a); };
+}
+window.addEventListener('error', (e) => diag('[xəta]', e.message, `${String(e.filename || '').split('/').pop()}:${e.lineno}`));
+window.addEventListener('unhandledrejection', (e) => diag('[promise]', e.reason));
+
 const $ = (s) => document.getElementById(s);
 const el = new Proxy({}, { get: (cache, id) => cache[id] || (cache[id] = $(id)) });
 

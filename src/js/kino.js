@@ -47,7 +47,7 @@ function renderFilmBar() {
   el.fbFwd.disabled = !S.film.forward;
   if (document.activeElement !== el.fbUrl) el.fbUrl.value = S.film.url || '';
   el.fbReload.classList.toggle('spin', !!S.film.loading);
-  el.fbReload.title = S.film.loading ? 'Dayandır' : 'Yenilə';
+  el.fbReload.title = S.film.loading ? 'Dayandır' : 'Yenilə (video eyni saniyədən davam edir)';
   el.fbShow.title = S.film.visible ? 'Ayrıca pəncərəni gizlət' : 'Ayrıca pəncərədə aç (birbaşa idarə)';
   el.fbShow.setAttribute('aria-pressed', String(!!S.film.visible));
   const ab = S.film.adblock || {};

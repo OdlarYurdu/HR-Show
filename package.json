@@ -35,6 +35,8 @@
       "preload.js",
       "film-guard.js",
       "adblock.js",
+      "updater.js",
+      "diag.js",
       "src/**/*",
       "build/icon.png",
       "package.json"
@@ -67,9 +69,18 @@
       "enableNodeCliInspectArguments": false,
       "enableEmbeddedAsarIntegrityValidation": true,
       "onlyLoadAppFromAsar": true
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "OdlarYurdu",
+        "repo": "HR-Show",
+        "releaseType": "release"
+      }
+    ]
   },
   "dependencies": {
-    "@ghostery/adblocker-electron": "2.20.3"
+    "@ghostery/adblocker-electron": "2.20.3",
+    "electron-updater": "6.8.11"
   }
 }

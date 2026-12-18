@@ -75,9 +75,16 @@ function watchShareQuality(v) {
 }
 setInterval(pollStats, 2000);
 
+let lastQualityLog = '';
 function setQuality(q) {
   const labels = { good: 'Əla', ok: 'Orta', poor: 'Zəif', none: '—' };
   const level = q?.level || 'none';
+  // Jurnala yalnız dəyişiklik yazılır (səviyyə, birbaşa/relay, kodek, məhdudiyyət)
+  const qlog = q ? `${level} ${q.relay ? 'relay' : 'p2p'} ${q.codec || ''} ${q.limit || ''}`.trim() : 'yoxdur';
+  if (qlog !== lastQualityLog) {
+    lastQualityLog = qlog;
+    diag('keyfiyyət:', qlog, q ? `${q.rtt ?? '?'} ms, ${q.w || 0}x${q.h || 0}@${Math.round(q.fps || 0)}, ${Math.round(q.kbps || 0)} kbps, itki ${q.loss != null ? q.loss.toFixed(1) : '?'}%` : '');
+  }
   el.qualityBars.className = `bars q-${level}`;
   el.qualityLabel.textContent = q?.rtt != null ? `${q.rtt} ms` : '—';
   el.qualityBtn.title = `Bağlantı keyfiyyəti: ${labels[level]}`;

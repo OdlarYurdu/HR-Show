@@ -5,6 +5,17 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('desktop', {
   platform: process.platform,
+  // Diaqnostika (yaddaşdakı jurnal) və avtomatik yeniləmə
+  diag: {
+    log: (text) => ipcRenderer.send('diag-log', String(text).slice(0, 400)),
+    get: () => ipcRenderer.invoke('diag-get'),
+  },
+  update: {
+    state: () => ipcRenderer.invoke('update-state'),
+    check: () => ipcRenderer.invoke('update-check'),
+    install: () => ipcRenderer.invoke('update-install'),
+    onState: (cb) => { ipcRenderer.on('update-state', (_e, s) => cb(s)); },
+  },
   getSources: () => ipcRenderer.invoke('get-sources'),
   selectSource: (id, audio) => ipcRenderer.invoke('select-source', id, audio),
   // Kino brauzeri

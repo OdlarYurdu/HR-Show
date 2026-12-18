@@ -138,6 +138,7 @@ function addMsg(who, text, me) {
   return li;
 }
 function sys(text, kind) {
+  diag('çat-sys:', text);
   appendMsg(Object.assign(document.createElement('li'), { className: `sys ${kind || ''}`, textContent: text }));
 }
 function appendMsg(li) {
