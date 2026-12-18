@@ -53,6 +53,10 @@ const DEAD = 'wss://127.0.0.1:9/peerjs?key=peerjs';
   await scenario('Nostr ölü (yalnız server)', { relays: [] }, { relays: [] });
   await scenario('Qarışıq: B-də server ölü', null, { real: DEAD });
   await scenario('Qarışıq: A-da server ölü', { real: DEAD }, null);
+  // Relay-lərin yalnız biri ortaqdır və B-də o, ən son açılır (CI-də damus 503 qaytaranda olduğu kimi):
+  // sorğu hər yeni açılan relay-də təkrarlanmasa, ikisi də "host" olur və bir-birini tapmır
+  await scenario('Qarışıq: A-da server ölü, ortaq relay B-də gec açılır', { real: DEAD, relays: ['wss://offchain.pub', 'wss://nos.lol'] },
+    { relays: ['wss://relay.damus.io', 'wss://relay.primal.net', 'wss://offchain.pub'], delay: { 'wss://offchain.pub': 1500 } });
   await b.close();
   console.log(fails ? `\n${fails} FAIL` : '\nALL PASS');
   process.exit(fails ? 1 : 0);

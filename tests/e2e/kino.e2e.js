@@ -105,7 +105,7 @@ const t = async (name, fn) => { if (process.env.ONLY && !BASE.includes(name) && 
     await win.click('#fbShield');
     await win.waitForFunction(() => S.film.adblock.enabled === true && S.film.adblock.blocked > 0, null, { timeout: 15000 });
     ok(true, 'Yenidən açıldı');
-    const cached = await app.evaluate(({ app }) => process.getBuiltinModule('fs').existsSync(app.getPath('userData') + '/adblock-engine.bin'));
+    const cached = await app.evaluate(({ app }) => process.getBuiltinModule('fs').existsSync(app.getPath('userData') + '/adblock-engine-v2.bin'));
     ok(cached, 'Filtrlər diskdə yadda saxlanılır (növbəti açılış dərhal)');
     await win.evaluate((u) => window.desktop.film.open(u), FILM);
     await win.waitForFunction(() => S.film.url.startsWith('http://127.0.0.1:8766') && !S.film.loading, null, { timeout: 15000 });

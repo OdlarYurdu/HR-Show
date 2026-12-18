@@ -23,7 +23,8 @@
     'wss://offchain.pub',
   ];
   const KIND = 25050; // "ephemeral" hadisə: relay-lər saxlamır, yalnız onlayn abunəçilərə ötürür
-  const CLAIM_MS = 2000; // ID-ni (otaq hostunu) Nostr-da kimsə tutubmu — bu qədər cavab gözlənilir
+  const CLAIM_MS = 2000; // ID-ni (otaq hostunu) Nostr-da kimsə tutubmu — son açılan relay-dən sonra bu qədər cavab gözlənilir
+  const CLAIM_MAX_MS = 5000; // ...amma ilk relay-dən sayaraq bundan uzun yox
   const NOSTR_WAIT_MS = 5000; // heç bir relay açılmasa, yalnız PeerJS serverinə güvənilir
   const DEAD_MS = 8000; // hər iki yol bu qədər ölü qalsa — PeerJS-ə "bağlandı" deyilir
   const PEER_CHECK_MS = 3000;
@@ -34,7 +35,7 @@
   const subtle = window.crypto && window.crypto.subtle;
   const enc = new TextEncoder();
   const dec = new TextDecoder();
-  const cfg = { real: REAL, relays: RELAYS.slice() }; // testlər dəyişə bilir (WPSignal._test)
+  const cfg = { real: REAL, relays: RELAYS.slice(), delay: {} }; // testlər dəyişə bilir (WPSignal._test)
 
   let room = '';
   const statusCbs = new Set();
@@ -76,7 +77,9 @@
       this.retry = 0;
       this.timer = null;
       this.sub = `wp${randId()}`;
-      this.connect();
+      const d = cfg.delay[url]; // yalnız testlər: bu relay gec açılsın
+      if (d > 0) this.timer = setTimeout(() => this.connect(), Math.min(d, 30000));
+      else this.connect();
     }
     connect() {
       if (this.owner.closed) return;
@@ -161,6 +164,7 @@
       this.startedAt = Date.now();
       this.claimNonce = '';
       this.claimAt = 0;
+      this.claimUntil = 0;
       this.checks = new Map(); // "bu peer varmı?" yoxlamaları
       this.outbox = [];
       this.flushTimer = null;
@@ -260,14 +264,19 @@
       const first = !this.nostrUp;
       this.nostrUp = true;
       this.updateStatus();
-      if (first && !this.decided) {
-        // Bu ID-ni (məs. otaq hostunu) kimsə tutubmu? Cavab gəlməsə — bizimdir.
-        // Cavab yalnız bu sorğunun nömrəsi (n) ilə qəbul olunur: bəzi relay-lər köhnə hadisələri
-        // saxlayıb təkrar göndərir, çıxmış peer-in köhnə "buradayam"ı bizi aldatmasın.
-        this.claimNonce = randId();
-        this.claimAt = Date.now();
-        this.post({ k: 'probe', id: this.id, tok: this.token, n: this.claimNonce });
-        this.claimTimer = setTimeout(() => { this.claimDone = true; this.maybeOpen(); }, CLAIM_MS);
+      if (this.decided || this.claimDone) return;
+      // Bu ID-ni (məs. otaq hostunu) kimsə tutubmu? Cavab gəlməsə — bizimdir.
+      // Cavab yalnız bu sorğunun nömrəsi (n) ilə qəbul olunur: bəzi relay-lər köhnə hadisələri
+      // saxlayıb təkrar göndərir, çıxmış peer-in köhnə "buradayam"ı bizi aldatmasın.
+      if (first) { this.claimNonce = randId(); this.claimAt = Date.now(); }
+      // Sorğu hər yeni açılan relay-də təkrarlanır: partnyor bizim ilk relay-imizə qoşula bilməmiş ola bilər
+      // (məs. relay 503 qaytarır) — yoxsa hər ikimiz "host" olub bir-birimizi tapmırıq.
+      this.post({ k: 'probe', id: this.id, tok: this.token, n: this.claimNonce });
+      const until = Math.min(this.claimAt + CLAIM_MAX_MS, Date.now() + CLAIM_MS);
+      if (until > this.claimUntil) {
+        this.claimUntil = until;
+        clearTimeout(this.claimTimer);
+        this.claimTimer = setTimeout(() => { this.claimDone = true; this.maybeOpen(); }, until - Date.now());
       }
     }
     relayDown() {
@@ -431,6 +440,6 @@
     status: () => ({ ...status, nostr: !!(C && subtle) }),
     onStatus: (cb) => { statusCbs.add(cb); return () => statusCbs.delete(cb); },
     // Yalnız avtomatik testlər üçün: serveri "söndürmək" və ya relay siyahısını dəyişmək
-    _test: (o) => { if (o && 'real' in o) cfg.real = o.real; if (o && Array.isArray(o.relays)) cfg.relays = o.relays.slice(); },
+    _test: (o) => { if (o && 'real' in o) cfg.real = o.real; if (o && Array.isArray(o.relays)) cfg.relays = o.relays.slice(); if (o && o.delay && typeof o.delay === 'object') cfg.delay = { ...o.delay }; },
   });
 })();

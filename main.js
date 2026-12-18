@@ -207,7 +207,9 @@ function ensureFilm() {
   for (const ev of ['did-navigate', 'did-navigate-in-page', 'page-title-updated', 'did-start-loading', 'did-stop-loading']) {
     wc.on(ev, sendFilmState);
   }
-  wc.on('did-navigate', adblock.resetCount); // yeni səhifə — bloklanan sayğacı sıfırdan
+  // Yeni səhifə — bloklanan sayğac sıfırdan. 'did-navigate' yox: o, main-ə gec çatır və səhifənin
+  // ilk (artıq bloklanmış) sorğularından SONRA sayğacı sıfırlayırdı (sürətli maşında 🛡️ 0 göstərirdi).
+  wc.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) adblock.resetCount(); });
   // İstifadəçi ayrıca pəncərəni kiçiltsə — kiçiltmə yerinə kənara çıxar (paylaşım donmasın)
   film.on('minimize', () => { if (!filmAlive()) return; film.restore(); parkFilm(); });
   film.on('show', sendFilmState);
